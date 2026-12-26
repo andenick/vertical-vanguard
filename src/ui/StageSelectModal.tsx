@@ -61,6 +61,7 @@ export function StageSelectModal({
                     <button
                       key={s.id}
                       id={`btn-stage-${s.id}`}
+                      disabled={!unlocked}
                       type="button"
                       className={`stage-tile ${unlocked ? '' : 'is-locked'} ${stars === 3 ? 'is-mastered' : ''}`}
                       onClick={() => onSelectStage(s.id)}

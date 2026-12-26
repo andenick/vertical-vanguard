@@ -5,6 +5,7 @@ export default defineConfig({
   plugins: [react()],
   build: {
     target: 'esnext',
+    rollupOptions: { output: { manualChunks: { three: ['three'], react: ['react', 'react-dom/client'] } } },
   },
   server: {
     port: 5173,

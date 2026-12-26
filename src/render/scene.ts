@@ -1,3 +1,4 @@
+import { battleFov, squadBadgeX } from './framing';
 import * as THREE from 'three';
 import { BIOME_PALETTES, type BiomePalette } from '../data/biomes';
 import { computeFormationOffsets } from '../sim/formation';
@@ -299,7 +300,7 @@ export class BattleRenderer {
     const h = Math.max(1, this.container.clientHeight);
     this.camera.aspect = w / h;
     // Keep the full 10-unit road + squad badges clearly visible across narrow portrait screens
-    this.camera.fov = w / h < 0.58 ? 53 : 48;
+    this.camera.fov = battleFov(this.camera.aspect);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
   }
@@ -460,7 +461,7 @@ export class BattleRenderer {
       (this.squadBadge.material as THREE.SpriteMaterial).needsUpdate = true;
     }
     this.squadBadge.visible = sim.soldiers > 0;
-    this.squadBadge.position.set(sim.playerX, 2.25, PLAYER_Z + 0.2);
+    this.squadBadge.position.set(squadBadgeX(sim.playerX), 2.25, PLAYER_Z + 0.2);
 
     // Frontline green squad health bar (matches App Store Shots 7-8)
     this.squadHpBg.visible = sim.soldiers > 0;
