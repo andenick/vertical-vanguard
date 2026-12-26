@@ -31,6 +31,7 @@ export class InputController {
     window.addEventListener('pointercancel', this.onPointerUp);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.releaseControls);
   }
 
   setMode(mode: 'drag' | 'direct'): void {
@@ -39,12 +40,14 @@ export class InputController {
 
   setActive(active: boolean): void {
     this.active = active;
-    if (!active) {
-      this.dragging = false;
-      this.pointerId = null;
-      this.keys.clear();
-    }
+    if (!active) this.releaseControls();
   }
+
+  private releaseControls = (): void => {
+    this.dragging = false;
+    this.pointerId = null;
+    this.keys.clear();
+  };
 
   private clientToRoadX(clientX: number): number {
     const rect = this.el.getBoundingClientRect();
@@ -95,7 +98,9 @@ export class InputController {
       e.preventDefault();
       this.cb.onOverdrive();
     } else if (e.key === 'Escape' && this.active) {
-      this.cb.onPause();
+      // The same Escape would otherwise dismiss the newly opened native dialog.
+      e.preventDefault();
+      if (!e.repeat) this.cb.onPause();
     }
   };
 
@@ -122,5 +127,6 @@ export class InputController {
     window.removeEventListener('pointercancel', this.onPointerUp);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.releaseControls);
   }
 }
