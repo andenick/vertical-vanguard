@@ -1,3 +1,4 @@
+import { CAMPAIGN_SIZE } from '../sim/difficulty';
 import type { ArmoryState } from '../sim/types';
 
 interface TitleScreenProps {
@@ -31,13 +32,13 @@ export function TitleScreen({
         </div>
         <div className="resource-pill" id="title-stars-pill">
           <span className="star-glyph" aria-hidden="true">★</span>
-          <strong>{totalStars}/54</strong>
+          <strong>{totalStars}/{3*CAMPAIGN_SIZE}</strong>
         </div>
       </div>
 
       <div className="title-hero">
         <h1 className="game-title">VERTICAL VANGUARD</h1>
-        <p className="game-subtitle">Pure Lane Combat · Zero City Building</p>
+        <p className="game-subtitle">The Thirteen Frontiers</p>
       </div>
 
       <nav className="title-actions" aria-label="Main menu">
@@ -47,7 +48,7 @@ export function TitleScreen({
 
         <div className="title-secondary-row">
           <button id="btn-stage-select" type="button" className="btn-stone" onClick={onOpenStages}>
-            STAGES (18)
+            STAGES ({CAMPAIGN_SIZE})
           </button>
           <button id="btn-endless" type="button" className="btn-crimson" onClick={onPlayEndless}>
             ENDLESS

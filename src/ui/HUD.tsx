@@ -1,3 +1,4 @@
+import { getStageById } from '../data/stages';
 import type { SimSnapshot } from '../sim/types';
 import { OVERDRIVE_CHARGE_MAX } from '../sim/types';
 
@@ -19,6 +20,12 @@ export function HUD({ snap, muted, onToggleMute, onPause, onOverdrive }: HUDProp
 
   return (
     <div className="hud-layer" aria-label="Battle heads-up display">
+      {snap.mode === 'campaign' && snap.stageId >= 19 && snap.time < 2.8 && (
+        <div className="mission-intro">
+          <strong>{snap.stageName}</strong>
+          <span>{getStageById(snap.stageId).subtitle}</span>
+        </div>
+      )}
       <div className="hud-top-row">
         <div className="hud-left-stack">
           <div className="hud-chip" id="hud-stage-badge">
@@ -29,6 +36,7 @@ export function HUD({ snap, muted, onToggleMute, onPause, onOverdrive }: HUDProp
             <span className="hud-weapon-pill">{snap.weaponName}</span>
             <span className="hud-squad-pill">×{snap.soldiers}</span>
           </div>
+          {snap.mode === 'campaign' && <span className="hud-rank">RANK {snap.rank}</span>}
         </div>
 
         <div className={`hud-threat-wrap ${isBoss ? 'is-boss' : ''}`} id="hud-threat-bar">

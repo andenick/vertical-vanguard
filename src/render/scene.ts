@@ -1,5 +1,6 @@
+import { Legion } from './legion';
 import * as THREE from 'three';
-import { BIOME_PALETTES, type BiomePalette } from '../data/biomes';
+import { campaignPalette, type BiomePalette } from '../data/biomes';
 import { AttackModels } from './attacks';
 import { SquadModels } from './squad';
 import { formatBarrelLabel, type GameSim } from '../sim/engine';
@@ -58,17 +59,14 @@ export class BattleRenderer {
   private hemiLight: THREE.HemisphereLight;
   private roadMesh: THREE.Mesh;
   private roadTex: THREE.CanvasTexture | null = null;
-  private activeBiome: BiomeId | null = null;
+  private activeBiome: string | null = null;
 
   private propMgr = new BiomePropManager();
   private vfx = new VFXSystem();
 
   // Instanced pools
   private squad = new SquadModels();
-  private enemyBodyPool: THREE.InstancedMesh;
-  private enemyHeadPool: THREE.InstancedMesh;
-  private enemyShieldPool: THREE.InstancedMesh;
-  private enemyHpPool: THREE.InstancedMesh;
+  private legion = new Legion();
   private bulletPool: THREE.InstancedMesh;
 
   private heroMesh: THREE.Group;
@@ -120,7 +118,7 @@ export class BattleRenderer {
     this.ambientLight = new THREE.AmbientLight(0xfff5e0, 0.45);
     this.hemiLight = new THREE.HemisphereLight(0xdff1ff, 0x7c6244, 0.85);
     this.sunLight = new THREE.DirectionalLight(0xfff1cf, 1.55);
-    this.sunLight.position.set(14, 24, 16);
+    this.sunLight.position.set(-16, 23, 12);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 2;
@@ -146,33 +144,6 @@ export class BattleRenderer {
 
     this.scene.add(this.squad.group, this.attacks.group);
 
-    // Enemy instanced pools
-    const maxEnemies = 220;
-    this.enemyBodyPool = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.44, 0.58, 0.34),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 }),
-      maxEnemies,
-    );
-    this.enemyBodyPool.castShadow = true;
-
-    this.enemyHeadPool = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.19, 8, 6),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }),
-      maxEnemies,
-    );
-
-    this.enemyShieldPool = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.58, 0.68, 0.12),
-      new THREE.MeshStandardMaterial({ color: 0x4b525c, roughness: 0.35, metalness: 0.72 }),
-      80,
-    );
-
-    this.enemyHpPool = new THREE.InstancedMesh(
-      new THREE.PlaneGeometry(0.7, 0.12),
-      new THREE.MeshBasicMaterial({ color: 0xf43a3a, side: THREE.DoubleSide }),
-      maxEnemies,
-    );
-
     // Projectile instanced pool
     this.bulletPool = new THREE.InstancedMesh(
       new THREE.BoxGeometry(0.13, 0.12, 0.92),
@@ -180,13 +151,7 @@ export class BattleRenderer {
       360,
     );
 
-    this.scene.add(
-      this.enemyBodyPool,
-      this.enemyHeadPool,
-      this.enemyShieldPool,
-      this.enemyHpPool,
-      this.bulletPool,
-    );
+    this.scene.add(this.legion.group,this.bulletPool);
 
     // Hero Champion & squad badges
     this.heroMesh = buildHeroChampionMesh();
@@ -249,10 +214,11 @@ export class BattleRenderer {
     this.resizeObserver.observe(container);
   }
 
-  private applyBiome(biomeId: BiomeId): void {
-    if (this.activeBiome === biomeId) return;
-    this.activeBiome = biomeId;
-    const p: BiomePalette = BIOME_PALETTES[biomeId];
+  private applyBiome(biomeId: BiomeId,stage=1): void {
+    const key=biomeId+Math.max(-1,Math.floor((stage-19)/10));
+    if (this.activeBiome === key) return;
+    this.activeBiome = key;
+    const p: BiomePalette = campaignPalette(biomeId,stage);
     this.scene.background = new THREE.Color(p.fogColor);
     this.scene.fog = new THREE.Fog(p.fogColor, p.fogNear, p.fogFar);
     this.ambientLight.color.setHex(p.ambientColor);
@@ -261,12 +227,17 @@ export class BattleRenderer {
     this.hemiLight.groundColor.setHex(p.hemiGround);
     this.hemiLight.intensity = p.hemiIntensity;
     this.sunLight.color.setHex(p.sunColor);
-    this.sunLight.intensity = p.sunIntensity;
+    this.sunLight.intensity = p.sunIntensity*1.28;
+    this.sunLight.shadow.normalBias=.035;
+    this.sunLight.shadow.bias=-.00035;
 
     if (this.roadTex) this.roadTex.dispose();
     this.roadTex = createRoadTexture(p);
     (this.roadMesh.material as THREE.MeshStandardMaterial).map = this.roadTex;
-    (this.roadMesh.material as THREE.MeshStandardMaterial).needsUpdate = true;
+    const paving=this.roadMesh.material as THREE.MeshStandardMaterial;
+    paving.bumpMap=this.roadTex;
+    paving.bumpScale=.16;
+    paving.needsUpdate = true;
 
     this.propMgr.build(p);
   }
@@ -358,7 +329,7 @@ export class BattleRenderer {
   }
 
   render(sim: GameSim, dt: number, isTitleAttract = false): void {
-    this.applyBiome(sim.biome);
+    this.applyBiome(sim.biome,sim.stageId);
 
     const scrollDelta = sim.scrollDistance - this.lastScrollDist;
     this.lastScrollDist = sim.scrollDistance;
@@ -380,7 +351,7 @@ export class BattleRenderer {
     this.camera.lookAt(attractX * 0.35, 0.2, isTitleAttract ? -3.4 : -5.6 - bossPull * 0.6);
 
     this.syncPlayerSquad(sim, dt, isTitleAttract);
-    this.syncEnemies(sim);
+    this.legion.update(sim.enemies);
     this.syncProjectiles(sim);
     this.syncBarrels(sim, dt);
     this.syncGates(sim);
@@ -430,82 +401,6 @@ export class BattleRenderer {
       this.overdriveRing.position.set(sim.playerX, 0.14, PLAYER_Z);
       this.overdriveRing.scale.setScalar(1.25 + Math.sin(sim.time * 18) * 0.15);
     }
-  }
-
-  private syncEnemies(sim: GameSim): void {
-    const enemies = sim.enemies;
-    const count = Math.min(enemies.length, 220);
-    let shieldCount = 0;
-
-    this.enemyBodyPool.count = count;
-    this.enemyHeadPool.count = count;
-    this.enemyHpPool.count = count;
-
-    for (let i = 0; i < count; i++) {
-      const e = enemies[i];
-      const wob = Math.abs(Math.sin(e.wobblePhase)) * 0.08;
-      const scale = e.kind === 'shield' ? 1.25 : e.kind === 'bombardier' ? 1.15 : e.kind === 'runner' ? 0.92 : 1.0;
-
-      const bodyColor =
-        e.hitFlash > 0.25
-          ? 0xffffff
-          : e.kind === 'neutral'
-            ? 0x8792a1
-            : e.kind === 'shield'
-              ? 0x6f1a24
-              : e.kind === 'bombardier'
-                ? 0xd6641d
-                : e.kind === 'runner'
-                  ? 0xe03a28
-                  : 0xb82126;
-
-      this.dummy.position.set(e.x, 0.36 * scale + wob, e.z);
-      this.dummy.rotation.set(0, 0, Math.sin(e.wobblePhase) * 0.08);
-      this.dummy.scale.setScalar(scale);
-      this.dummy.updateMatrix();
-      this.enemyBodyPool.setMatrixAt(i, this.dummy.matrix);
-      this.enemyBodyPool.setColorAt(i, new THREE.Color(bodyColor));
-
-      this.dummy.position.set(e.x, 0.8 * scale + wob, e.z);
-      this.dummy.rotation.set(0, 0, 0);
-      this.dummy.scale.setScalar(scale);
-      this.dummy.updateMatrix();
-      this.enemyHeadPool.setMatrixAt(i, this.dummy.matrix);
-      this.enemyHeadPool.setColorAt(
-        i,
-        new THREE.Color(e.hitFlash > 0.25 ? 0xffffff : e.kind === 'neutral' ? 0xc8d0db : 0x7b171b),
-      );
-
-      if (e.kind === 'shield' && shieldCount < 80) {
-        this.dummy.position.set(e.x, 0.45 * scale + wob, e.z + 0.32);
-        this.dummy.scale.setScalar(1.0);
-        this.dummy.updateMatrix();
-        this.enemyShieldPool.setMatrixAt(shieldCount, this.dummy.matrix);
-        shieldCount++;
-      }
-
-      // Red mini HP bar above damaged or armored units
-      const showHp = e.kind !== 'neutral' && (e.hp < e.maxHp || e.kind === 'shield' || e.kind === 'bombardier');
-      if (showHp) {
-        const ratio = Math.max(0.08, e.hp / Math.max(1, e.maxHp));
-        this.dummy.position.set(e.x, 1.32 * scale, e.z);
-        this.dummy.rotation.set(-0.65, 0, 0);
-        this.dummy.scale.set(ratio * scale, 1, 1);
-      } else {
-        this.dummy.position.set(0, -100, 0);
-        this.dummy.scale.set(0.001, 0.001, 0.001);
-      }
-      this.dummy.updateMatrix();
-      this.enemyHpPool.setMatrixAt(i, this.dummy.matrix);
-    }
-
-    this.enemyShieldPool.count = shieldCount;
-    this.enemyBodyPool.instanceMatrix.needsUpdate = true;
-    this.enemyHeadPool.instanceMatrix.needsUpdate = true;
-    this.enemyShieldPool.instanceMatrix.needsUpdate = true;
-    this.enemyHpPool.instanceMatrix.needsUpdate = true;
-    if (this.enemyBodyPool.instanceColor) this.enemyBodyPool.instanceColor.needsUpdate = true;
-    if (this.enemyHeadPool.instanceColor) this.enemyHeadPool.instanceColor.needsUpdate = true;
   }
 
   private syncProjectiles(sim: GameSim): void {
@@ -668,7 +563,7 @@ export class BattleRenderer {
 
   private syncBoss(sim: GameSim, dt: number): void {
     const boss = sim.boss;
-    if (sim.mode === 'campaign' && sim.stageId === 18 && boss) {
+    if (sim.mode === 'campaign' && (sim.stageId === 18 || (sim.stageId>18 && sim.stageId%10===8)) && boss) {
       if (!this.fortress) {
         this.fortress = buildFortress();
         this.scene.add(this.fortress);
@@ -710,6 +605,7 @@ export class BattleRenderer {
     this.fortress?.geometry.dispose();
     this.fortress?.material.dispose();
     this.attacks.dispose();
+    this.legion.dispose();
     this.squad.dispose();
     this.propMgr.dispose();
     this.vfx.dispose();

@@ -1,3 +1,5 @@
+import { advanceEnemy, applyAuras, profile, type Hostile } from './roster';
+import { rankFor } from './difficulty';
 import { getArmoryModifiers } from './armory';
 import { createBoss, stepBoss } from './bosses';
 import { collectProjectileHits } from './collision';
@@ -75,6 +77,10 @@ export class GameSim {
   status: SimSnapshot['status'] = 'idle';
   mode: GameMode = 'campaign';
   stageId = 1;
+  rank = 1;
+  private escort?: Hostile;
+  private escortPhase = 1;
+  private shotScale = 1;
   stageName = 'Village Gates';
   biome: BiomeId = 'town';
   pureMode = false;
@@ -154,6 +160,10 @@ export class GameSim {
     this.currentArmory = armory;
     this.pureMode = pureMode;
     const mods = getArmoryModifiers(armory, pureMode);
+    this.rank = 1;
+    this.shotScale = 1;
+    this.escort = undefined;
+    this.escortPhase = 1;
     this.time = 0;
     this.scrollDistance = 0;
     this.playerX = 0;
@@ -198,6 +208,9 @@ export class GameSim {
     this.resetCommon(armory, pureMode);
     this.mode = 'campaign';
     this.stageId = stage.id;
+    this.rank = stage.rank ?? rankFor(stage.id);
+    this.shotScale = 1.019 ** (this.rank - rankFor(stage.id));
+    this.escort = stage.escort;
     this.stageName = stage.name;
     this.biome = stage.biome;
     this.scrollSpeed = stage.scrollSpeed;
@@ -402,6 +415,7 @@ export class GameSim {
       const gate: GateEntity = {
         id: this.allocId(),
         pairId: ev.pairId,
+        maxGain: ev.maxGain,
         x: ev.x,
         baseX: ev.x,
         z: SPAWN_Z,
@@ -453,15 +467,9 @@ export class GameSim {
         const oz = rows > 1 ? ((r / (rows - 1)) - 0.5) * ev.spreadZ : 0;
         const jitterX = Math.sin(i * 12.9898 + ev.at * 7.1) * 0.12;
         const jitterZ = Math.cos(i * 4.1414 + ev.at * 3.7) * 0.12;
-        const defaultSpeed =
-          ev.kind === 'runner'
-            ? this.scrollSpeed * 1.48
-            : ev.kind === 'shield'
-              ? this.scrollSpeed * 0.85
-              : ev.kind === 'bombardier'
-                ? this.scrollSpeed * 0.92
-                : this.scrollSpeed * 1.08;
-        const defaultRadius = ev.kind === 'shield' ? 0.55 : ev.kind === 'neutral' ? 0.65 : 0.45;
+        const unit = profile(ev.kind);
+        const defaultSpeed = this.scrollSpeed * unit.speed;
+        const defaultRadius = ev.kind === 'neutral' ? 0.65 : ev.kind === 'runner' || ev.kind === 'bombardier' ? .45 : Math.min(.68, .45 * unit.size);
         this.enemies.push({
           id: this.allocId(),
           kind: ev.kind,
@@ -471,12 +479,10 @@ export class GameSim {
           hp: ev.hp,
           maxHp: ev.hp,
           speed: ev.speed ?? defaultSpeed,
-          steerSpeed:
-            ev.steerSpeed ??
-            (ev.kind === 'neutral' ? 0 : ev.kind === 'runner' ? 2.1 : ev.kind === 'bombardier' ? 0.5 : 1.35),
-          damage: ev.damage ?? (ev.kind === 'shield' ? 22 : ev.kind === 'runner' ? 16 : 14),
+          steerSpeed: ev.steerSpeed ?? unit.turn,
+          damage: ev.damage ?? unit.damage,
           value: ev.value ?? (ev.kind === 'neutral' ? 1 : 0),
-          bombTimer: ev.kind === 'bombardier' ? 1.8 + (i % 3) * 0.6 : 0,
+          bombTimer: unit.shot ? unit.shot.delay + (i % 3) * 0.6 : 0,
           hitFlash: 0,
           dead: false,
           wobblePhase: i * 0.73,
@@ -574,7 +580,8 @@ export class GameSim {
   private hitShootableGate(g: GateEntity, gain: number): void {
     if (g.consumed || !g.shootable) return;
     const prev = g.value;
-    g.value += gain;
+    g.value = Math.min(g.maxGain ?? Infinity, g.value + gain);
+    if (g.value === g.maxGain) g.shootable = false;
     g.hitFlash = 1;
     g.label = formatGateLabel(g);
     if (prev < 0 && g.value >= 0) {
@@ -587,7 +594,9 @@ export class GameSim {
 
   private damageEnemy(e: EnemyEntity, dmg: number, allowCritBlast = true): void {
     if (e.dead || e.kind === 'neutral') return;
-    e.hp -= dmg;
+    const talent = profile(e.kind).talent;
+    const plate = talent === 'armor' && e.hp > e.maxHp * .5;
+    e.hp -= dmg * (e.warded ? .62 : 1) * (plate ? .68 : 1);
     e.hitFlash = 1;
     this.emit({ kind: 'enemy_hit', id: e.id, x: e.x, z: e.z, kindType: e.kind });
     if (e.hp <= 0) {
@@ -596,10 +605,29 @@ export class GameSim {
       this.remainingThreat = Math.max(1, this.remainingThreat - 1);
       this.overdriveCharge = Math.min(OVERDRIVE_CHARGE_MAX, this.overdriveCharge + 3.5);
       this.emit({ kind: 'enemy_kill', id: e.id, x: e.x, z: e.z, kindType: e.kind });
+      if (talent === 'blast') this.triggerExplosion(e.x, e.z, 2.8, e.maxHp * 2.2);
+      if (talent === 'split' && e.z < PLAYER_Z - 1) {
+        this.spawnEscort('runner', e.z, e.x, e.maxHp * .32);
+      }
       if (allowCritBlast && this.explosiveCrits) {
         this.triggerExplosion(e.x, e.z, 2.2, Math.max(4, dmg * 0.65));
       }
     }
+  }
+
+  private spawnEscort(kind:Hostile, z:number, x:number, hp:number) {
+    const unit = profile(kind);
+    for (const side of [-1,1]) {
+      const id = this.allocId();
+      this.enemies.push({
+        id, kind, x:Math.max(-4.4,Math.min(4.4,x + side * 1.3)), z, hp, maxHp:hp,
+        radius: .45 * unit.size, speed: this.scrollSpeed * unit.speed,
+        steerSpeed:unit.turn, damage:unit.damage*this.shotScale, value:0,
+        bombTimer:unit.shot?.delay ?? 0, hitFlash:0, dead:false, wobblePhase:id*.73,
+      });
+    }
+    this.remainingThreat+=2;
+    this.initialThreat+=2;
   }
 
   private damageBoss(dmg: number): void {
@@ -817,6 +845,8 @@ export class GameSim {
       }
     }
 
+    applyAuras(this.enemies, dt);
+
     // Advance projectiles with swept AABB collision (no tunneling!)
     for (const p of this.projectiles) {
       if (!p.alive) continue;
@@ -859,35 +889,24 @@ export class GameSim {
     for (const e of this.enemies) {
       if (e.dead) continue;
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt * 6);
-      e.z += e.speed * dt;
-      e.wobblePhase += dt * 9;
-
-      if (e.kind !== 'neutral' && e.z > -24 && e.z < PLAYER_Z - 0.5) {
-        const dx = this.playerX - e.x;
-        const steer = Math.max(-e.steerSpeed * dt, Math.min(e.steerSpeed * dt, dx * 1.1 * dt));
-        e.x = Math.max(-ROAD_HALF_WIDTH + e.radius, Math.min(ROAD_HALF_WIDTH - e.radius, e.x + steer));
-      }
-
-      if (e.kind === 'bombardier' && e.z > -22 && e.z < -4) {
+      advanceEnemy(e, this.playerX, dt);
+      const unit = profile(e.kind);
+      const shot = unit.shot;
+      if (shot && e.z > -22 && e.z < -4) {
         e.bombTimer -= dt;
         if (e.bombTimer <= 0) {
-          e.bombTimer = 3.2;
-          this.hazards.push({
-            launchX: e.x,
-            launchZ: e.z,
-            id: this.allocId(),
-            x: Math.max(-ROAD_HALF_WIDTH + 1.4, Math.min(ROAD_HALF_WIDTH - 1.4, this.playerX)),
-            z: PLAYER_Z,
-            radius: 1.55,
-            damage: 20,
-            telegraphDuration: 1.15,
-            elapsed: 0,
-            exploded: false,
-            source: 'bombardier',
-            zoneKind: 'circle',
-            width: 0,
-            length: 0,
-          });
+          e.bombTimer = shot.repeat;
+          const aim = this.playerX + (shot.pattern === 'lead' ? Math.sign(this.targetX-this.playerX)*1.25 : 0);
+          const offsets = shot.pattern === 'fork' ? [-1.85,1.85] : shot.pattern === 'fan' ? [-2.8,0,2.8] : [0];
+          for (const offset of offsets) {
+            const x = aim + offset;
+            if (offset && Math.abs(x)>4.85) continue;
+            this.hazards.push({
+              launchX:e.x, launchZ:e.z, id:this.allocId(), x:Math.max(-3.6, Math.min(3.6,x)), z:PLAYER_Z,
+              radius:shot.radius, damage:shot.damage*this.shotScale, telegraphDuration:shot.fuse,
+              elapsed:0, exploded:false, source:'bombardier', zoneKind:'circle', width:0, length:0,
+            });
+          }
         }
       }
 
@@ -898,6 +917,7 @@ export class GameSim {
             this.gainSoldiers(e.value || 1);
           } else {
             this.remainingThreat = Math.max(1, this.remainingThreat - 1);
+            if (unit.talent === 'drain' && !this.shieldActive) this.overdriveCharge = Math.max(0,this.overdriveCharge-20);
             this.damagePlayer(e.damage);
             if (this.status !== 'playing') return;
           }
@@ -934,7 +954,7 @@ export class GameSim {
         boss: this.boss,
         playerX: this.playerX,
         dt,
-        damagePlayer: (amt) => this.damagePlayer(amt),
+        damagePlayer: (amt) => this.damagePlayer(amt*this.shotScale),
         spawnBarrel: (x, z, hp, reward) => {
           this.barrels.push({
             id: this.allocId(),
@@ -965,11 +985,15 @@ export class GameSim {
             bombTimer: 0,
             hitFlash: 0,
             dead: false,
-            wobblePhase: Math.random() * 6,
+            wobblePhase: this.nextEntityId * .73,
           });
         },
         emit: (ev) => this.emit(ev),
       });
+      if (this.escort && this.boss.phase > this.escortPhase) {
+        this.escortPhase = this.boss.phase;
+        this.spawnEscort(this.escort, Math.min(-8,this.boss.z-1), this.boss.x, 10 + this.rank*1.8);
+      }
     }
 
     void this.currentArmory;
@@ -980,6 +1004,7 @@ export class GameSim {
       status: this.status,
       mode: this.mode,
       stageId: this.stageId,
+      rank: this.rank,
       stageName: this.stageName,
       biome: this.biome,
       time: this.time,

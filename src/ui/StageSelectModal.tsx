@@ -1,4 +1,8 @@
-import { CAMPAIGN_STAGES } from '../data/stages';
+import { useEffect, useState } from 'react';
+import { CAMPAIGN_STAGES, getStageById } from '../data/stages';
+import { CHAPTERS } from '../data/frontiers';
+import { RANKS, rankFor } from '../sim/difficulty';
+import { HOSTILES, ROSTER } from '../sim/roster';
 import type { ArmoryState } from '../sim/types';
 import { ModalDialog } from './ModalDialog';
 
@@ -6,80 +10,83 @@ interface StageSelectModalProps {
   open: boolean;
   armory: ArmoryState;
   pureMode: boolean;
+  rank: number;
+  onRank: (rank:number) => void;
   onTogglePure: () => void;
   onSelectStage: (stageId: number) => void;
   onClose: () => void;
 }
 
-const ACTS = [
-  { act: 1 as const, title: 'Act I · Sunlit Cobblestone Town', biome: 'town' },
-  { act: 2 as const, title: 'Act II · Dark Pine Forest Trail', biome: 'forest' },
-  { act: 3 as const, title: 'Act III · Ancient Stone Bridge', biome: 'bridge' },
-];
+const chapters=CHAPTERS.map((name,i)=>({
+  name, stages:CAMPAIGN_STAGES.filter(s=>s.act===i+1),
+}));
 
-export function StageSelectModal({
-  open,
-  armory,
-  pureMode,
-  onTogglePure,
-  onSelectStage,
-  onClose,
-}: StageSelectModalProps) {
+export function StageSelectModal({open,armory,pureMode,rank,onRank,onTogglePure,onSelectStage,onClose}:StageSelectModalProps) {
+  const [chapter,setChapter]=useState(0);
+  const [guide,setGuide]=useState(false);
+  useEffect(()=>{
+    if(open){
+      setChapter(getStageById(armory.highestUnlocked).act-1);
+      setGuide(false);
+    }
+  },[open,armory.highestUnlocked]);
+  const stages=chapters[chapter].stages;
+  const threats=new Set(stages.flatMap(s=>s.events.flatMap(e=>e.type==='pack'?[e.kind]:[])));
+
   return (
-    <ModalDialog open={open} onClose={onClose} titleId="stage-modal-title" dismissible className="modal-wide">
+    <ModalDialog open={open} onClose={onClose} titleId="stage-modal-title" dismissible className="modal-wide campaign-map">
       <div className="modal-header">
-        <h1 id="stage-modal-title" className="modal-title">Campaign Stages</h1>
-        <button id="btn-close-stages" type="button" className="modal-close-btn" onClick={onClose} aria-label="Close stage select">
-          ✕
-        </button>
+        <h1 id="stage-modal-title" className="modal-title">{guide?'Field guide':'Campaign'}</h1>
+        <button className="atlas-tab" onClick={()=>setGuide(!guide)}>{guide?'Stages':'Field guide'}</button>
+        <button id="btn-close-stages" type="button" className="modal-close-btn" onClick={onClose} aria-label="Close stage select">✕</button>
       </div>
-
-      <div className="pure-toggle-bar">
-        <label className="pure-toggle-label" htmlFor="toggle-pure-mode">
-          <input
-            id="toggle-pure-mode"
-            type="checkbox"
-            checked={pureMode}
-            onChange={onTogglePure}
-          />
-          <span>Pure Puzzle Mode</span>
-          <small>Disable Armory bonuses for raw balanced stats</small>
-        </label>
-      </div>
-
-      <div className="acts-scroll">
-        {ACTS.map(({ act, title, biome }) => {
-          const stages = CAMPAIGN_STAGES.filter((s) => s.act === act);
-          return (
-            <section key={act} className={`act-section act-${biome}`}>
-              <h2 className="act-heading">{title}</h2>
-              <div className="stage-grid">
-                {stages.map((s) => {
-                  const stars = armory.stageStars[s.id] ?? 0;
-                  const unlocked = s.id <= armory.highestUnlocked || pureMode;
-                  return (
-                    <button
-                      key={s.id}
-                      id={`btn-stage-${s.id}`}
-                      type="button"
-                      className={`stage-tile ${unlocked ? '' : 'is-locked'} ${stars === 3 ? 'is-mastered' : ''}`}
-                      onClick={() => onSelectStage(s.id)}
-                    >
-                      <span className="stage-num">{s.id}</span>
-                      <span className="stage-name">{s.name}</span>
-                      <span className="stage-stars" aria-label={`${stars} of 3 stars`}>
-                        {[1, 2, 3].map((k) => (
-                          <span key={k} className={k <= stars ? 'star-on' : 'star-off'}>★</span>
-                        ))}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          );
+      <label className="map-select">Chapter
+        <select id="chapter-select" value={chapter} onChange={e=>setChapter(Number(e.target.value))}>
+          {chapters.map(({name,stages:list},i)=>
+            <option key={name} value={i}>{list[0].id}–{list[list.length-1].id} · {name}</option>)}
+        </select>
+      </label>
+      {guide ? <section className="field-guide" key={chapter}>
+        <h2 className="act-heading">{threats.size-(threats.has('neutral')?1:0)} threats in {CHAPTERS[chapter]}</h2>
+        {HOSTILES.slice().sort((a,b)=>Number(threats.has(b))-Number(threats.has(a))).map(kind=>{
+          const foe=ROSTER[kind];
+          return <article key={kind}>
+            <i style={{background:'#'+foe.color.toString(16).padStart(6,'0')}}/>
+            <div><strong>{foe.name}</strong> {threats.has(kind)&&<small>IN CHAPTER</small>}
+              <p>{foe.hint}</p></div>
+          </article>
         })}
-      </div>
+      </section> : <>
+        <label className="map-select">Difficulty
+          <select id="rank-select" value={rank} onChange={e=>onRank(Number(e.target.value))}>
+            <option value={0}>Campaign curve</option>
+            {RANKS.map((r,i)=><option value={i+1} key={r}>{i+1} · {r}</option>)}
+          </select>
+        </label>
+        <label className="pure-toggle-label">
+          <input id="toggle-pure-mode" type="checkbox" checked={pureMode} onChange={onTogglePure}/>
+          Pure Puzzle Mode
+          <small>Play any stage without Armory upgrades.</small>
+        </label>
+        {chapter<3 && <button className="atlas-tab frontier" onClick={()=>{setChapter(3);if(!pureMode)onTogglePure()}}>
+          Explore new stages 19–118 · Pure mode →
+        </button>}
+        <div className="stage-grid" key={chapter}>
+          {stages.map(s=>{
+            const stars=armory.stageStars[s.id]??0;
+            const locked=!pureMode && s.id>armory.highestUnlocked;
+            return <button key={s.id} id={`btn-stage-${s.id}`} type="button" disabled={locked}
+              className={`stage-tile ${locked?'is-locked':''} ${stars===3?'is-mastered':''}`}
+              onClick={()=>onSelectStage(s.id)}>
+              <span className="stage-num">{s.id} <small>{locked?'Locked':'Rank '+(rank||rankFor(s.id))}</small></span>
+              <span className="stage-name">{s.name}</span>
+              <span className="stage-stars" aria-label={`${stars} of 3 stars`}>
+                {[1,2,3].map(k=><span key={k} className={k<=stars?'star-on':'star-off'}>★</span>)}
+              </span>
+            </button>
+          })}
+        </div>
+      </>}
     </ModalDialog>
   );
 }

@@ -107,3 +107,21 @@ export const BIOME_PALETTES: Record<BiomeId, BiomePalette> = {
     waterColor: 0x1d68a8,
   },
 };
+
+// Light, terrain and foliage for each of the ten frontier chapters.
+const seasons: Partial<BiomePalette>[] = [
+  {sunColor:0xffcf94, foliageA:0xbd601f, foliageB:0xdf9536, groundColor:0x92914b,roofColor:0x865135},
+  {fogColor:0x8bbaa9, foliageA:0x145841, foliageB:0x3b8464,roadBase:'#937555'},
+  {waterColor:0x157f91, sunColor:0xffe0b5, fogColor:0xffebc4},
+  {roofColor:0x47536d,wallColor:0xbbb5a4,roadBase:'#b9b4aa',roadAccent:'#9f978e'},
+  {hemiSky:0x8e99cb,fogColor:0x9d8dad, sunColor:0xffad79,foliageA:0x2e3741,foliageB:0x59475b},
+  {fogColor:0x778da8, waterColor:0x234364, roadBase:'#a4afbe',roadAccent:'#96a0af',sunColor:0xc6d8ff},
+  {roofColor:0x943318,groundColor:0x76613d,foliageA:0x883a16,foliageB:0xd67924,sunColor:0xffbd86,fogColor:0xf3b888},
+  {groundColor:0xaabcca,fogColor:0xddeeff,roadBase:'#c7c4bc',roadAccent:'#a8a9a9',sunColor:0xe7f4ff},
+  {waterColor:0x172d48,roadBase:'#a29f9f',roadAccent:'#989391',fogColor:0x8892b4,sunColor:0xffb06b},
+  {roofColor:0x5f2347,wallColor:0xf4d4af,foliageA:0xb55232,foliageB:0xe8ae47,fogColor:0xffdbc5,sunColor:0xffdaa1},
+];
+
+export function campaignPalette(biome:BiomeId,stage:number) {
+  return {...BIOME_PALETTES[biome], ...seasons[Math.floor((stage-19)/10)]};
+}

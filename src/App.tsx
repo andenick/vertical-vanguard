@@ -1,3 +1,4 @@
+import {atRank} from './sim/difficulty';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SoundEngine } from './audio/soundEngine';
 import { CAMPAIGN_STAGES, getStageById } from './data/stages';
@@ -26,6 +27,7 @@ export function App() {
   const [armory, setArmory] = useState<ArmoryState>(() => loadArmoryState());
   const [screen, setScreen] = useState<ScreenMode>('title');
   const [paused, setPaused] = useState(false);
+  const [rank,setRank]=useState(0);
   const [pureMode, setPureMode] = useState(false);
   const [stagesOpen, setStagesOpen] = useState(false);
   const [armoryOpen, setArmoryOpen] = useState(false);
@@ -38,7 +40,7 @@ export function App() {
   const pureRef = useRef(pureMode);
   const savedResultKeyRef = useRef('');
 
-  pausedRef.current = paused;
+  pausedRef.current = paused || stagesOpen;
   screenRef.current = screen;
   armoryRef.current = armory;
   pureRef.current = pureMode;
@@ -208,7 +210,7 @@ export function App() {
 
   const startStage = useCallback((stageId: number) => {
     soundRef.current.unlock();
-    const stage = getStageById(stageId);
+    const stage = atRank(getStageById(stageId),rank);
     savedResultKeyRef.current = '';
     simRef.current.startCampaignStage(stage, armoryRef.current, pureRef.current);
     setStagesOpen(false);
@@ -217,7 +219,7 @@ export function App() {
     setScreen('playing');
     setCallouts([]);
     setSnap(simRef.current.getSnapshot());
-  }, []);
+  }, [rank]);
 
   const startEndless = useCallback(() => {
     soundRef.current.unlock();
@@ -324,6 +326,8 @@ export function App() {
       <StageSelectModal
         open={stagesOpen}
         armory={armory}
+        rank={rank}
+        onRank={setRank}
         pureMode={pureMode}
         onTogglePure={() => setPureMode((v) => !v)}
         onSelectStage={startStage}

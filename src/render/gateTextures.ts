@@ -11,34 +11,34 @@ export function createRoadTexture(biome: BiomePalette): THREE.CanvasTexture {
   ctx.fillRect(0, 0, 512, 512);
 
   if (biome.id === 'town') {
-    // Warm cobblestone pattern matching App Store Shot 7
-    const rows = 12;
-    const cols = 8;
-    const cellW = 512 / cols;
-    const cellH = 512 / rows;
-    for (let r = 0; r < rows; r++) {
-      const offset = r % 2 === 0 ? 0 : cellW * 0.5;
-      for (let c = -1; c <= cols; c++) {
-        const x = c * cellW + offset;
-        const y = r * cellH;
-        const jitter = ((r * 31 + c * 17) & 7) * 2 - 7;
-        ctx.fillStyle = r % 3 === 0 && c % 2 === 0 ? biome.roadAccent : biome.roadBase;
-        ctx.globalAlpha = 0.72 + ((r * 7 + c * 13) % 5) * 0.05;
-        ctx.fillRect(x + 2, y + 2, cellW - 4, cellH - 4);
-        ctx.globalAlpha = 0.14;
-        ctx.fillStyle = jitter > 0 ? '#ffffff' : '#5e4526';
-        ctx.fillRect(x + 4, y + 4, cellW - 8, cellH * 0.45);
-        ctx.globalAlpha = 0.35;
-        ctx.strokeStyle = biome.roadLine;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x + 1, y + 1, cellW - 2, cellH - 2);
+    ctx.fillStyle='#82715b';
+    ctx.fillRect(0,0,512,512);
+    for(let row=0;row<20;row++){
+      const h=512/20,y=row*h;
+      let x=22;
+      for(let col=0;col<16;col++){
+        const w=col===15?490-x:29.25+Math.sin(4*col+row*5)*6;
+        const tone=(Math.sin(2.6*row+3.8*col)+1)*.5;
+        const color=new THREE.Color(biome.roadBase).lerp(new THREE.Color(biome.roadAccent),tone);
+        const face=ctx.createLinearGradient(x,y,x+5,y+h);
+        face.addColorStop(0,'#'+color.clone().multiplyScalar(1.2).getHexString());
+        face.addColorStop(.24,'#'+color.getHexString());
+        face.addColorStop(.92,'#'+color.clone().multiplyScalar(.92).getHexString());
+        face.addColorStop(1,'#7f6b55');
+        ctx.fillStyle=face;
+        ctx.beginPath();
+        ctx.roundRect(x+.65,y+.6,w-1.3,h-1.2,2+tone*3);
+        ctx.fill();
+        x+=w;
       }
     }
-    ctx.globalAlpha = 1;
-    // Curb trim left/right
-    ctx.fillStyle = '#9a8260';
-    ctx.fillRect(0, 0, 26, 512);
-    ctx.fillRect(486, 0, 26, 512);
+    const edge=ctx.createLinearGradient(0,0,512,0);
+    for(const t of [0,1])edge.addColorStop(t,'#44301ca3');
+    for(const t of [.18,.82])edge.addColorStop(t,'#69421d00');
+    ctx.fillStyle=edge;ctx.fillRect(0,0,512,512);
+    for(const x of [0,490])for(let i=0;i<12;i++){
+      ctx.fillStyle=i%2?'#b7a48e':'#c1ad95';ctx.fillRect(x,i*512/12,22,41);
+    }
   } else if (biome.id === 'forest') {
     // Dirt & gravel forest road matching App Store Shot 8
     for (let i = 0; i < 60; i++) {
@@ -89,11 +89,14 @@ export function createRoadTexture(biome: BiomePalette): THREE.CanvasTexture {
     ctx.fillRect(486, 0, 6, 512);
   }
 
-  // Subtle center lane guide strip
-  ctx.fillStyle = 'rgba(255,255,255,0.12)';
-  for (let y = 0; y < 512; y += 96) {
-    ctx.fillRect(253, y, 6, 44);
+  const grit=ctx.getImageData(0,0,512,512);
+  let seed=197;
+  for(let j=0;j<grit.data.length;j+=4){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    const grain=(seed/4294967296-.5)*27;
+    for(let c=0;c<3;c++)grit.data[j+c]+=grain;
   }
+  ctx.putImageData(grit,0,0);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;

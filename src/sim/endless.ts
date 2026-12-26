@@ -1,3 +1,4 @@
+import { HOSTILES, ROSTER } from './roster';
 import type {
   BiomeId,
   BossConfig,
@@ -228,6 +229,33 @@ export function generateEndlessWave(
     hp: Math.round(packHp * 1.15),
     damage: 14 + wave,
   });
+
+  // Keep the first draft accessible. Reuse the campaign's ten pairs across
+  // the opening and final packs, changing partners after each full rotation.
+  if (wave >= 2) {
+    const cycle = Math.floor((wave - 2) / 10);
+    const pair = (wave - 2) % 10;
+    const partners = [
+      HOSTILES[4 + pair * 2],
+      HOSTILES[5 + ((pair + cycle) % 10) * 2],
+    ];
+    for (const [slot, kind] of partners.entries()) {
+      const profile = ROSTER[kind];
+      events.push({
+        type: 'pack',
+        at: t0 + (slot === 0 ? 5.25 : 28.75),
+        x: slot === 0 ? leftSide * 0.55 : -leftSide * 0.5,
+        kind,
+        count: Math.min(profile.shot || profile.gear === 'staff' ? 2 : 5, 1 + Math.floor(wave / 4)),
+        spreadX: 2.4,
+        spreadZ: 1.6,
+        hp: Math.round(packHp * profile.hp),
+        damage: profile.damage + wave,
+      });
+    }
+    // Endless consumes events in order, without the campaign's initial sort.
+    events.sort((a, b) => a.at - b.at);
+  }
 
   const bossOrder: BossKind[] = [
     'orc_warlord',

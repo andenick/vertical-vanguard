@@ -1,4 +1,6 @@
-# Vertical Vanguard
+# Vertical Vanguard · The Thirteen Frontiers
+
+**Jump into the expansion** with **Stages → Explore new stages → 19**. See the [Kaizen plan and measured balance results](docs/KAIZEN.md).
 
 A standalone 3D vertical-scrolling tactical lane battle and upgrade game inspired by *Total Battle*'s playable demo (*Demon Invasion / Diamond Island / Scout Post: Monster in Sight* and its viral two-lane bridge math-gate mode) — built with **zero city-building, zero wait timers, zero stamina, and zero paywalls**.
 
@@ -12,10 +14,11 @@ A standalone 3D vertical-scrolling tactical lane battle and upgrade game inspire
 ## Highlights
 
 - **Pure Tactical Lane Shooter Loop** — Shoot wooden barrels topped with 3D reward silhouettes, flip crimson negative gates (`-5` to `-65`) into glowing cyan-blue reinforcements, choose binary `×2`/`×3`/`×4` vs. `+N` / `÷2` math gates across central stone bridge dividers, and kite approaching enemy packs.
-- **18 Handcrafted Campaign Stages Across 3 Biomes**
+- **118 campaign stages across 13 chapters**
   - **Act I (Stages 1–6) — Sunlit Cobblestone Town**: Barrels, weapon upgrades, red→blue gate flips, Bombardiers, Shieldbearers, and *Orc Warlord* bosses.
   - **Act II (Stages 7–12) — Dark Pine Forest Trail**: Staggered barrel runs, explosive powder keg chains, sliding gates, flanking runners, and *Crimson Juggernaut* bosses.
   - **Act III (Stages 13–18) — Ancient Stone Bridge**: Two-lane central dividers, `+1` gate staircases, neutral grey recruit clumps, *Inferno Bridge Demon ("Doomsday")*, and the *Siege Colossus* finale.
+  - **Acts IV–XIII (Stages 19–118)** introduce 20 more hostile types across ten chapters. Use the field guide to study all 24 enemies and select any of 24 difficulty ranks.
   - Includes a **Pure Puzzle Mode** toggle in Stage Select to play any stage with zero Armory bonuses.
 - **6-Tier Weapon Progression Ladder**: *Service Rifle* → *Rapid Carbine* → *Scatter Blunderbuss* → *Gatling Minigun* → *Arc Plasma Lance* (piercing cyan beams) → *Siege Mortar* (explosive AoE shells).
 - **4 Multi-Phase Anti-Cheese Bosses**: Floor danger zones lock on telegraph start (rapidly jiggling left-right never cancels or resets an attack) and bosses march steadily toward the breach line.
@@ -37,7 +40,8 @@ A standalone 3D vertical-scrolling tactical lane battle and upgrade game inspire
 ```bash
 bun install        # or: npm install
 npm run dev        # Vite dev server at http://localhost:5173
-npm test           # Deterministic Vitest suite (28 tests incl. 18/18 stage solvability)
+npm test           # 135 tests including 118 Pure Mode clears
+npm run audit:campaign  # Compare three routes on all 100 expansion stages
 npm run build      # TypeScript strict check + production bundle in dist/
 npm start          # Node.js static server serving dist/ at http://localhost:8080
 ```
@@ -56,13 +60,13 @@ npm start          # Node.js static server serving dist/ at http://localhost:808
 ```text
 src/
 ├── sim/        # Pure TypeScript fixed-60Hz headless simulation (zero DOM/Three/React)
-├── data/       # 3 biome palettes + 18 handcrafted campaign stage definitions
+├── data/       # 3 terrain types, 18 original stages and 100 generated frontier encounters
 ├── render/     # Three.js 3D renderer, instanced pools, dynamic CanvasTextures, VFX
 ├── audio/      # Rate-capped procedural Web Audio SFX synthesizer
 ├── input/      # Unified pointer drag, direct follow, and keyboard controller
 ├── ui/         # Minimal HUD, Title overlay, and native <dialog> modals
 └── styles/     # Responsive Vanilla CSS (9:16 desktop frame, full-bleed mobile)
-tests/          # Vitest unit, boss anti-cheese, and 18-stage Pure Mode solvability suites
+tests/          # Vitest unit, boss anti-cheese, and 118-stage Pure Mode solvability suites
 ```
 
 ## License

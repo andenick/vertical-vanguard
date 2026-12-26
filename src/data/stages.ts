@@ -1,3 +1,5 @@
+import {buildFrontier} from './frontiers';
+import { CAMPAIGN_SIZE } from '../sim/difficulty';
 import type { StageConfig } from '../sim/types';
 
 export const CAMPAIGN_STAGES: StageConfig[] = [
@@ -448,7 +450,7 @@ export const CAMPAIGN_STAGES: StageConfig[] = [
     id: 18,
     act: 3,
     name: 'Colossus of the Abyss',
-    subtitle: 'Campaign Grand Finale',
+    subtitle: 'Ancient Bridge Finale',
     biome: 'bridge',
     scrollSpeed: 7.0,
     startSoldiers: 12,
@@ -471,6 +473,7 @@ export const CAMPAIGN_STAGES: StageConfig[] = [
     ],
     boss: { kind: 'siege_colossus', name: 'Siege Colossus', hp: 4200, at: 34.0, width: 3.5 },
   },
+  ...Array.from({length:CAMPAIGN_SIZE-18},(_,i)=>buildFrontier(i)),
 ];
 
 export function getStageById(id: number): StageConfig {

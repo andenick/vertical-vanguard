@@ -1,3 +1,4 @@
+import { CAMPAIGN_SIZE } from './difficulty';
 import type { ArmoryState, ArmoryUpgrades } from './types';
 
 export const SAVE_STORAGE_KEY = 'v1_vertical_vanguard_save';
@@ -126,7 +127,7 @@ export function loadArmoryState(): ArmoryState {
       stageStars: parsed.stageStars && typeof parsed.stageStars === 'object' ? parsed.stageStars : {},
       highestUnlocked:
         typeof parsed.highestUnlocked === 'number' && Number.isFinite(parsed.highestUnlocked)
-          ? Math.max(1, Math.min(18, Math.floor(parsed.highestUnlocked)))
+          ? Math.max(1, Math.min(CAMPAIGN_SIZE, Math.floor(parsed.highestUnlocked) + (parsed.highestUnlocked === 18 && Number(parsed.stageStars?.[18]) > 0 ? 1 : 0)))
           : 1,
       endlessBestWave:
         typeof parsed.endlessBestWave === 'number' && Number.isFinite(parsed.endlessBestWave)

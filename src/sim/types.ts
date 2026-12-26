@@ -14,7 +14,7 @@ export type BiomeId = 'town' | 'forest' | 'bridge';
 export type WeaponTier = 1 | 2 | 3 | 4 | 5 | 6;
 export type GateOp = 'add' | 'mul' | 'div' | 'stat';
 export type StatGateType = 'fireRate' | 'damage' | 'pierce' | 'gatePower';
-export type EnemyKind = 'raider' | 'shield' | 'runner' | 'bombardier' | 'neutral';
+export type EnemyKind = import('./roster').Hostile | 'neutral';
 export type BossKind = 'orc_warlord' | 'crimson_juggernaut' | 'inferno_demon' | 'siege_colossus';
 export type GameMode = 'campaign' | 'endless';
 export type SimStatus = 'idle' | 'playing' | 'card_draft' | 'victory' | 'defeat';
@@ -29,6 +29,7 @@ export type BarrelReward =
 export interface GateEntity {
   id: number;
   pairId?: string;
+  maxGain?: number;
   x: number;
   baseX: number;
   z: number;
@@ -68,6 +69,9 @@ export interface DividerEntity {
 }
 
 export interface EnemyEntity {
+  warded?: boolean;
+  rallied?: boolean;
+  healing?: boolean;
   id: number;
   kind: EnemyKind;
   x: number;
@@ -159,6 +163,7 @@ export interface StageGateSpawn {
   type: 'gate';
   at: number;
   pairId?: string;
+  maxGain?: number;
   x: number;
   width: number;
   op: GateOp;
@@ -220,7 +225,9 @@ export interface BossConfig {
 
 export interface StageConfig {
   id: number;
-  act: 1 | 2 | 3;
+  act: number;
+  rank?: number;
+  escort?: import('./roster').Hostile;
   name: string;
   subtitle: string;
   biome: BiomeId;
@@ -284,6 +291,7 @@ export type SimEvent =
   | { kind: 'defeat' };
 
 export interface SimSnapshot {
+  rank: number;
   status: SimStatus;
   mode: GameMode;
   stageId: number;

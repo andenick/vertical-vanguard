@@ -1063,3 +1063,52 @@ dialog::backdrop {
     transition-duration: 0.01ms !important;
   }
 }
+
+dialog.campaign-map[open]{gap:10px}
+.campaign-map .modal-header {gap:6px}
+.campaign-map .modal-title{font-size:clamp(18px,5vw,24px);flex:1}
+.map-select{display:grid;grid-template-columns:78px minmax(0,1fr);align-items:center;font-weight:700;font-size:13px;color:var(--text-muted)}
+.map-select select,.atlas-tab{font:700 13px system-ui;color:#ffe3a5;background:#342d24;border:1px solid #82613a;border-radius:8px;padding:6px 9px;min-height:40px}
+.map-select select{width:100%;color:#fff3d9;}
+.campaign-map .pure-toggle-label{display:grid;grid-template-columns:auto 1fr;gap:1px 7px;padding:5px}
+.campaign-map .pure-toggle-label input{grid-row:span 2;width:18px;height:18px;accent-color:#3a80e1}
+.campaign-map .pure-toggle-label small{font-size:11px}
+.campaign-map .frontier{background:#233f56;color:#ceecff;border-color:#5888aa;font-size:12px;}
+.campaign-map .stage-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.campaign-map .stage-tile{padding:8px;gap:2px;background:linear-gradient(155deg,#403426,#28221b);}
+.campaign-map .stage-tile:not(:disabled):hover{border-color:#ffda85}
+.campaign-map .stage-num{width:100%;display:flex;justify-content:space-between;align-items:center;font-size:14px}
+.campaign-map .stage-num small,.field-guide small{font:700 10px system-ui;letter-spacing:.06em;color:#c8b391;text-transform:uppercase}
+.campaign-map .stage-stars{margin-top:auto}
+.field-guide article{display:flex;gap:10px;padding:9px 0;border-top:1px solid #554632;font-size:14px}
+.field-guide article i{border-radius:50%;width:14px;height:14px;margin-top:3px;border:1px solid #fffb;flex:none;}
+.field-guide article p{margin:3px 0 0;color:#e0d5c2;font-size:13px}
+.field-guide small{color:#efc276;margin-left:4px}
+.hud-rank {font:800 10px system-ui;background:#392914;padding:3px 6px;color:#ffd883;border-radius:5px}
+
+.mission-intro {
+  position: absolute;
+  bottom: 42%;
+  left: 50%;
+  width: min(83%, 350px);
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  color: #fff5db;
+  text-align: center;
+  background: linear-gradient(90deg, transparent, #28190eea 8% 92%, transparent);
+  font-size: 13px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+.mission-intro strong {
+  display: block;
+  font: bold 20px/1.4 Georgia, serif;
+  color: #ffda85;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mission-intro { animation: mission-intro 2.8s ease both; }
+  @keyframes mission-intro {
+    0%, 100% { opacity: 0; }
+    10%, 87% { opacity: 1; }
+  }
+}
