@@ -25,7 +25,7 @@ export function ArmoryModal({ open, armory, onBuy, onClose }: ArmoryModalProps) 
         </div>
       </div>
 
-      <p className="modal-lead">Instant upgrades funded by battle gold. No build queues, no wait timers.</p>
+      <p className="modal-lead">Spend battle gold to strengthen your squad.</p>
 
       <div className="armory-list">
         {ARMORY_UPGRADE_DEFS.map((def) => {
@@ -39,13 +39,13 @@ export function ArmoryModal({ open, armory, onBuy, onClose }: ArmoryModalProps) 
               <div className="armory-info">
                 <div className="armory-title-line">
                   <strong>{def.label}</strong>
-                  <span className="armory-bonus">{def.formatBonus(rank)}</span>
                 </div>
                 <p className="armory-desc">{def.desc}</p>
                 <div className="armory-pips" aria-label={`Rank ${rank} of ${MAX_UPGRADE_RANK}`}>
                   {Array.from({ length: MAX_UPGRADE_RANK }).map((_, idx) => (
                     <span key={idx} className={`pip ${idx < rank ? 'is-filled' : ''}`} />
                   ))}
+                  <span className="armory-bonus" key={rank}>{def.formatBonus(rank)}</span>
                 </div>
               </div>
 
@@ -53,10 +53,11 @@ export function ArmoryModal({ open, armory, onBuy, onClose }: ArmoryModalProps) 
                 id={`btn-upgrade-${def.key}`}
                 type="button"
                 className={`armory-buy-btn ${maxed ? 'is-maxed' : canAfford ? 'is-ready' : 'is-poor'}`}
+                aria-label={maxed ? def.label + ' fully upgraded' : `Upgrade ${def.label} to ${def.formatBonus(rank + 1)} for ${cost} gold`}
                 disabled={maxed || !canAfford}
                 onClick={() => onBuy(def.key)}
               >
-                {maxed ? 'MAX' : `${cost} GOLD`}
+                {maxed ? 'MAX' : <><span className="coin-dot" aria-hidden="true"/>{cost}</>}
               </button>
             </div>
           );

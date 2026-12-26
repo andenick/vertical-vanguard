@@ -100,7 +100,7 @@ export interface HazardEntity {
   telegraphDuration: number;
   elapsed: number;
   exploded: boolean;
-  source: 'bombardier' | 'boss';
+  source: 'bombardier' | 'boss' | 'artillery';
   zoneKind: 'circle' | 'lane';
   width: number;
   length: number;
@@ -160,6 +160,7 @@ export interface ProjectileEntity {
 }
 
 export interface StageGateSpawn {
+  spawnZ?: number;
   type: 'gate';
   at: number;
   pairId?: string;
@@ -177,6 +178,7 @@ export interface StageGateSpawn {
 }
 
 export interface StageBarrelSpawn {
+  spawnZ?: number;
   type: 'barrel';
   at: number;
   x: number;
@@ -186,6 +188,9 @@ export interface StageBarrelSpawn {
 }
 
 export interface StageEnemyPackSpawn {
+  spawnZ?: number;
+  columns?: number;
+  front?: 'wedge' | 'pincer' | 'diagonal' | 'line';
   type: 'pack';
   at: number;
   kind: EnemyKind;

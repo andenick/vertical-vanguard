@@ -1,5 +1,7 @@
 # Vertical Vanguard · The Thirteen Frontiers
 
+**Blitz** opens with 44 gunners and 195 charging enemies. Choose **Classic** for the original pace. See the [Blitz playbook and Kaizen report](docs/BLITZ.md).
+
 **Jump into the expansion** with **Stages → Explore new stages → 19**. See the [Kaizen plan and measured balance results](docs/KAIZEN.md).
 
 A standalone 3D vertical-scrolling tactical lane battle and upgrade game inspired by *Total Battle*'s playable demo (*Demon Invasion / Diamond Island / Scout Post: Monster in Sight* and its viral two-lane bridge math-gate mode) — built with **zero city-building, zero wait timers, zero stamina, and zero paywalls**.
@@ -30,7 +32,7 @@ A standalone 3D vertical-scrolling tactical lane battle and upgrade game inspire
 
 | Action | Keyboard | Mouse / Touch |
 | :--- | :--- | :--- |
-| Steer squad left / right | `A` / `D` or `←` / `→` | Relative Drag (default) or Direct Follow (toggle on Title Screen) |
+| Steer squad left / right | `A` / `D` or `←` / `→` | Direct Follow on touchscreens, Relative Drag on desktop (toggle on title screen) |
 | Overdrive (2× Fire Rate + Shield) | `Space` | Bottom-right circular **VOLLEY** button |
 | Pause / Resume | `Esc` | Top-right Pause icon |
 | Pick Endless Perk Card | `1` / `2` / `3` | Click/tap card |
@@ -40,7 +42,7 @@ A standalone 3D vertical-scrolling tactical lane battle and upgrade game inspire
 ```bash
 bun install        # or: npm install
 npm run dev        # Vite dev server at http://localhost:5173
-npm test           # 135 tests including 118 Pure Mode clears
+npm test           # 260 tests including 118 clears in each pace
 npm run audit:campaign  # Compare three routes on all 100 expansion stages
 npm run build      # TypeScript strict check + production bundle in dist/
 npm start          # Node.js static server serving dist/ at http://localhost:8080

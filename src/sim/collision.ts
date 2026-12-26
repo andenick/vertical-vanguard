@@ -63,9 +63,12 @@ export function collectProjectileHits(
   const hits: SweepTarget[] = [];
   const bulletPad = 0.16;
 
+  // Cull by depth before touching hit lists or computing a swept intersection.
+  const near = Math.max(proj.prevZ, proj.z) + bulletPad;
+  const far = Math.min(proj.prevZ, proj.z) - bulletPad;
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i];
-    if (e.dead || e.kind === 'neutral') continue;
+    if (e.z - e.radius > near || e.z + e.radius < far || e.dead || e.kind === 'neutral') continue;
     if (proj.hitIds.includes(e.id)) continue;
     const r = e.radius + bulletPad;
     if (

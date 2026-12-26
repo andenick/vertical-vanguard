@@ -119,41 +119,58 @@ export function getGateTexture(label: string, positive: boolean, isStat: boolean
   canvas.height = 192;
   const ctx = canvas.getContext('2d')!;
 
+  // Raised enamel with a bright top edge and dark lower bevel. The two
+  // directional markers keep gain/loss legible even without the tint.
+  const up = positive || isStat;
+  const colors = isStat ? ['#47fff1', '#009fa9', '#046469', '#053a55']
+    : up ? ['#69e7ff', '#098cf9', '#135bda', '#102d87']
+    : ['#ffac73', '#fb4c36', '#c21a32', '#700c2d'];
   const grad = ctx.createLinearGradient(0, 0, 0, 192);
-  if (isStat) {
-    grad.addColorStop(0, 'rgba(38, 178, 212, 0.92)');
-    grad.addColorStop(1, 'rgba(18, 92, 178, 0.88)');
-  } else if (positive) {
-    grad.addColorStop(0, 'rgba(46, 176, 255, 0.92)');
-    grad.addColorStop(1, 'rgba(18, 86, 218, 0.86)');
-  } else {
-    grad.addColorStop(0, 'rgba(248, 72, 72, 0.92)');
-    grad.addColorStop(1, 'rgba(168, 18, 28, 0.88)');
-  }
+  grad.addColorStop(0, colors[0]);
+  grad.addColorStop(.19, colors[1]);
+  grad.addColorStop(.56, colors[2]);
+  grad.addColorStop(1, colors[3]);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 192);
+  ctx.fillStyle = 'rgba(255,255,255,.14)';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(256, 0);
+  ctx.lineTo(256, 40);
+  ctx.lineTo(0, 96);
+  ctx.fill();
+  ctx.strokeStyle = colors[3];
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 248, 184);
+  ctx.strokeStyle = up ? '#bcfbff' : '#ffdaac';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(9, 9, 238, 174);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 8;
+  for (const x of [33, 223]) {
+    const y = up ? 32 : 160;
+    ctx.beginPath();
+    ctx.moveTo(x - 12, y);
+    ctx.lineTo(x, y + (up ? -10 : 10));
+    ctx.lineTo(x + 12, y);
+    ctx.stroke();
+  }
 
-  // Subtle vertical sheen stripes
-  ctx.fillStyle = 'rgba(255,255,255,0.14)';
-  ctx.fillRect(18, 0, 22, 192);
-  ctx.fillRect(216, 0, 14, 192);
-
-  // Bright top/bottom/side translucent frame trim
-  ctx.strokeStyle = positive || isStat ? '#bdf0ff' : '#ffb8b8';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(5, 5, 246, 182);
-
-  // Inner dark shadow for ultra-crisp legibility
-  const fontSize = label.length >= 7 ? 42 : label.length >= 5 ? 54 : label.length >= 4 ? 66 : 84;
-  ctx.font = `900 ${fontSize}px Inter, system-ui, sans-serif`;
+  // Separate the stat from its multiplier so even small gates show large numerals.
+  const split = isStat ? label.indexOf(' ') : -1;
+  const value = label.slice(split + 1);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = 14;
-  ctx.strokeStyle = 'rgba(12, 16, 24, 0.85)';
-  ctx.strokeText(label, 128, 98);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText(label, 128, 98);
+  function lettering(text: string, y: number, size: number) {
+    ctx.font = '900 ' + size + 'px system-ui, sans-serif';
+    ctx.lineWidth = size * .14;
+    ctx.strokeStyle = up ? '#07234c' : '#490d20';
+    ctx.strokeText(text, 128, y, 208);
+    ctx.fillStyle = '#fffefa';
+    ctx.fillText(text, 128, y, 208);
+  }
+  if (split >= 0) lettering(label.slice(0, split), 53, 43);
+  lettering(value, split >= 0 ? 123 : 99, split >= 0 ? 81 : 110);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -181,31 +198,42 @@ export function getBarrelTexture(isExplosive: boolean, isHero: boolean): THREE.C
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
 
-  if (isExplosive) {
-    ctx.fillStyle = '#9c231c';
-  } else if (isHero) {
-    ctx.fillStyle = '#b98929';
-  } else {
-    ctx.fillStyle = '#8d5b32';
+  const colors = isExplosive ? ['#601422', '#d52d1c', '#ff7133']
+    : isHero ? ['#855424', '#eeb334', '#ffe984']
+    : ['#613017', '#ba692e', '#f5a554'];
+  for (let x = 0; x < 256; x += 32) {
+    const wood = ctx.createLinearGradient(x, 0, x + 32, 0);
+    wood.addColorStop(0, colors[0]);
+    wood.addColorStop(.12, colors[2]);
+    wood.addColorStop(.3, colors[1]);
+    wood.addColorStop(.86, colors[1]);
+    wood.addColorStop(1, colors[0]);
+    ctx.fillStyle = wood;
+    ctx.fillRect(x, 0, 32, 128);
+    ctx.strokeStyle = 'rgba(58,24,8,.22)';
+    ctx.lineWidth = 2;
+    for (const i of [10, 18, 23]) {
+      ctx.beginPath();
+      ctx.moveTo(x + i, 10);
+      ctx.bezierCurveTo(x + i - 7, 33, x + i + 9, 76 + x % 17, x + i, 120);
+      ctx.stroke();
+    }
   }
-  ctx.fillRect(0, 0, 256, 128);
-
-  // Wooden staves
-  ctx.strokeStyle = isExplosive ? '#57110d' : isHero ? '#6e4e10' : '#4f3016';
-  ctx.lineWidth = 3;
-  for (let x = 0; x < 256; x += 24) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, 128);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,235,195,0.09)';
-    ctx.fillRect(x + 4, 0, 7, 128);
+  for (const y of [10, 103]) {
+    const metal = ctx.createLinearGradient(0, y, 0, y + 15);
+    metal.addColorStop(0, '#171520');
+    metal.addColorStop(.18, isHero ? '#ffe692' : '#9ca8bd');
+    metal.addColorStop(.33, isHero ? '#82571b' : '#383740');
+    metal.addColorStop(1, '#20181b');
+    ctx.fillStyle = metal;
+    ctx.fillRect(0, y, 256, 15);
+    ctx.fillStyle = '#e5c688';
+    for (let x = 16; x < 256; x += 32) {
+      ctx.beginPath();
+      ctx.arc(x, y + 7, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
-
-  // Iron hoops
-  ctx.fillStyle = isHero ? '#f3ca52' : '#2e3136';
-  ctx.fillRect(0, 12, 256, 12);
-  ctx.fillRect(0, 104, 256, 12);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -227,11 +255,15 @@ export function getNumberBadgeTexture(text: string, variant: 'barrel' | 'squad' 
   ctx.clearRect(0, 0, 160, 96);
 
   if (variant === 'squad') {
-    ctx.fillStyle = '#1d63dc';
-    ctx.strokeStyle = '#dff2ff';
+    const enamel = ctx.createLinearGradient(0, 12, 0, 84);
+    enamel.addColorStop(0, '#4ecaff');
+    enamel.addColorStop(.38, '#1454d4');
+    enamel.addColorStop(1, '#081f69');
+    ctx.fillStyle = enamel;
+    ctx.strokeStyle = Number(text) >= 60 ? '#ffde76' : '#dffaff';
     ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.roundRect(14, 14, 132, 68, 20);
+    ctx.roundRect(9, 10, 142, 76, 19);
     ctx.fill();
     ctx.stroke();
   }
@@ -243,9 +275,9 @@ export function getNumberBadgeTexture(text: string, variant: 'barrel' | 'squad' 
   ctx.lineJoin = 'round';
   ctx.lineWidth = 12;
   ctx.strokeStyle = variant === 'enemy' ? '#3d0909' : '#1b140d';
-  ctx.strokeText(text, 80, 50);
+  ctx.strokeText(text, 80, 50, 124);
   ctx.fillStyle = variant === 'barrel' ? '#fff7dc' : '#ffffff';
-  ctx.fillText(text, 80, 50);
+  ctx.fillText(text, 80, 50, 124);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

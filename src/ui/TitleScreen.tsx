@@ -1,7 +1,10 @@
+import { BattleMode, Crest, Emblem } from './BattleIcons';
 import { CAMPAIGN_SIZE } from '../sim/difficulty';
 import type { ArmoryState } from '../sim/types';
 
 interface TitleScreenProps {
+  blitz?: boolean;
+  onToggleBlitz?: () => void;
   armory: ArmoryState;
   nextStageId: number;
   totalStars: number;
@@ -14,6 +17,8 @@ interface TitleScreenProps {
 
 export function TitleScreen({
   armory,
+  blitz = true,
+  onToggleBlitz,
   nextStageId,
   totalStars,
   onPlayCampaign,
@@ -28,8 +33,9 @@ export function TitleScreen({
         <div className="resource-pill" id="title-gold-pill">
           <span className="coin-dot" aria-hidden="true" />
           <strong>{armory.gold}</strong>
-          <span className="pill-label">GOLD</span>
+          {armory.gold < 1000 && <span className="pill-label">GOLD</span>}
         </div>
+        <Crest/>
         <div className="resource-pill" id="title-stars-pill">
           <span className="star-glyph" aria-hidden="true">★</span>
           <strong>{totalStars}/{3*CAMPAIGN_SIZE}</strong>
@@ -37,27 +43,26 @@ export function TitleScreen({
       </div>
 
       <div className="title-hero">
-        <h1 className="game-title">VERTICAL VANGUARD</h1>
-        <p className="game-subtitle">The Thirteen Frontiers</p>
+        <h1 className="game-title"><span>Vertical</span> Vanguard</h1>
       </div>
 
       <nav className="title-actions" aria-label="Main menu">
+        <BattleMode blitz={blitz} onToggle={onToggleBlitz}/>
         <button id="btn-play-campaign" type="button" className="btn-primary btn-lg" onClick={onPlayCampaign}>
-          {nextStageId === 1 ? 'PLAY CAMPAIGN' : `PLAY STAGE ${nextStageId}`}
+          <Emblem name="swords" size={28}/> Play stage {nextStageId}
         </button>
 
         <div className="title-secondary-row">
           <button id="btn-stage-select" type="button" className="btn-stone" onClick={onOpenStages}>
-            STAGES ({CAMPAIGN_SIZE})
+            <Emblem name="map"/>Stages
           </button>
           <button id="btn-endless" type="button" className="btn-crimson" onClick={onPlayEndless}>
-            ENDLESS
+            <Emblem name="endless"/>Endless
+          </button>
+          <button id="btn-armory" type="button" className="btn-gold" onClick={onOpenArmory}>
+            <Emblem name="armory"/>Armory
           </button>
         </div>
-
-        <button id="btn-armory" type="button" className="btn-gold" onClick={onOpenArmory}>
-          BATTLE ARMORY
-        </button>
 
         <button
           id="btn-control-mode"
@@ -65,7 +70,7 @@ export function TitleScreen({
           className="btn-ghost-sm"
           onClick={onToggleControlMode}
         >
-          Controls: {armory.controlMode === 'drag' ? 'Relative Drag' : 'Direct Follow'} · A/D / Arrows · Space
+          <Emblem name="touch" size={16}/>{armory.controlMode === 'drag' ? 'Relative Drag' : 'Direct Follow'}<span className="key-tip"> · A/D / Arrows · Space</span>
         </button>
       </nav>
     </div>

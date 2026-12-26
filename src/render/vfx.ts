@@ -1,203 +1,189 @@
 import * as THREE from 'three';
 
-interface Particle {
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-  life: number;
-  maxLife: number;
-  scale: number;
-  color: THREE.Color;
-  gravity: number;
+const PARTICLES = 320;
+const RINGS = 12;
+const SCORCHES = 10;
+
+function particle() {
+  return {
+    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
+    life: 0, maxLife: 0, scale: 0, angle: 0,
+    spark: false, color: new THREE.Color(),
+  };
 }
 
-interface ExpandingRing {
-  mesh: THREE.Mesh;
-  life: number;
-  maxLife: number;
-  startScale: number;
-  endScale: number;
-}
-
-interface ScorchDecal {
-  mesh: THREE.Mesh;
-  life: number;
-  maxLife: number;
+// The same geometry serves each pool. Unique materials allow independent fading.
+function effectPool(group: THREE.Group, geometry: THREE.BufferGeometry, size: number) {
+  return Array.from({ length: size }, () => {
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+      transparent: true, depthWrite: false, toneMapped: false,
+    }));
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.visible = false;
+    group.add(mesh);
+    return { mesh, life: 0, duration: 1, start: 0, end: 0 };
+  });
 }
 
 export class VFXSystem {
   group = new THREE.Group();
-  private particles: Particle[] = [];
-  private maxParticles = 320;
-  private instanced: THREE.InstancedMesh;
-  private dummy = new THREE.Object3D();
-  private rings: ExpandingRing[] = [];
-  private scorches: ScorchDecal[] = [];
+  private readonly particles = Array.from({ length: PARTICLES }, particle);
+  private readonly instanced = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.24, 0.24, 0.24),
+    new THREE.MeshBasicMaterial({ toneMapped: false }),
+    PARTICLES,
+  );
+  private readonly dummy = new THREE.Object3D();
+  private readonly rings = effectPool(this.group, new THREE.RingGeometry(.88, 1, 36), RINGS);
+  private readonly scorches = effectPool(this.group, new THREE.CircleGeometry(1, 18), SCORCHES);
+  private nextParticle = 0;
+  private nextRing = 0;
+  private nextScorch = 0;
+  private frameParticles = 0;
+  private frameExplosions = 0;
+  private readonly reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor() {
-    const geo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    this.instanced = new THREE.InstancedMesh(geo, mat, this.maxParticles);
     this.instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.instanced.count = 0;
+    // The active bounds move constantly as volleys land across the road.
+    this.instanced.frustumCulled = false;
     this.group.add(this.instanced);
   }
 
   spawnBurst(x: number, y: number, z: number, colorHex: number, count: number, speed = 5.5, scale = 1.0): void {
-    for (let i = 0; i < count; i++) {
-      if (this.particles.length >= this.maxParticles) {
-        this.particles.shift();
-      }
-      const angle = Math.random() * Math.PI * 2;
-      const elev = Math.random() * 0.8 + 0.35;
-      const spd = speed * (0.4 + Math.random() * 0.8);
-      this.particles.push({
-        x,
-        y,
-        z,
-        vx: Math.cos(angle) * spd,
-        vy: elev * spd,
-        vz: Math.sin(angle) * spd,
-        life: 0,
-        maxLife: 0.28 + Math.random() * 0.3,
-        scale: scale * (0.6 + Math.random() * 0.8),
-        color: new THREE.Color(colorHex),
-        gravity: 16,
-      });
+    // Spread the budget over many small impacts. Reserve extra particles for
+    // larger rewards/explosions when an entire formation goes down together.
+    const limit = this.reduced ? (count >= 10 ? 32 : 18) : (count >= 10 ? 100 : 56);
+    const requested = count >= 10 ? count : Math.min(count, 4);
+    const budget = Math.min(requested, limit - this.frameParticles);
+    const amount = this.reduced ? Math.ceil(budget / 3) : budget;
+    if (amount <= 0) return;
+    this.frameParticles += amount;
+    const phase = Math.random() * Math.PI * 2;
+    for (let i = 0; i < amount; i++) {
+      const p = this.particles[this.nextParticle];
+      this.nextParticle = (this.nextParticle + 1) % PARTICLES;
+      const angle = phase + i * 2.4;
+      const spd = speed * (0.48 + Math.random() * 0.65) * (this.reduced ? .45 : 1);
+      p.spark = i % 3 === 0 || count <= 2;
+      p.x = x;
+      p.y = y;
+      p.z = z;
+      p.angle = angle;
+      p.vx = Math.sin(angle) * spd;
+      p.vz = Math.cos(angle) * spd;
+      p.vy = spd * (.35 + Math.random() * .7);
+      p.life = 0;
+      p.maxLife = (p.spark ? .1 : .22) + Math.random() * .13;
+      p.scale = scale * (.72 + Math.random() * .53);
+      const chip = count === 7 && i === 2;
+      p.color.setHex(p.spark && i === 0 ? 0xffed9e : chip ? 0x5d4b39 : colorHex);
     }
   }
 
   spawnRing(x: number, y: number, z: number, colorHex: number, startScale: number, endScale: number, maxLife = 0.45): void {
-    const mesh = new THREE.Mesh(
-      new THREE.RingGeometry(0.62, 0.96, 24),
-      new THREE.MeshBasicMaterial({
-        color: colorHex,
-        transparent: true,
-        opacity: 0.9,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    );
-    mesh.rotation.x = -Math.PI * 0.5;
-    mesh.position.set(x, y, z);
-    mesh.scale.setScalar(startScale);
-    this.group.add(mesh);
-    this.rings.push({ mesh, life: 0, maxLife, startScale, endScale });
+    const ring = this.rings[this.nextRing];
+    this.nextRing = (this.nextRing + 1) % RINGS;
+    ring.mesh.visible = true;
+    ring.mesh.material.color.setHex(colorHex);
+    ring.mesh.material.opacity = .9;
+    ring.mesh.position.set(x, y, z);
+    ring.mesh.scale.setScalar(startScale);
+    ring.life = 0;
+    ring.duration = maxLife;
+    ring.start = startScale;
+    ring.end = endScale;
   }
 
   spawnExplosion(x: number, z: number, radius: number): void {
-    this.spawnBurst(x, 0.7, z, 0xffa629, 22, 8.5, 1.35);
-    this.spawnBurst(x, 0.9, z, 0xff3b0f, 16, 6.2, 1.6);
-    this.spawnBurst(x, 0.5, z, 0x3b2820, 10, 4.5, 1.2);
-    this.spawnRing(x, 0.14, z, 0xffa82b, 0.4, radius * 1.1, 0.36);
-
-    const scorch = new THREE.Mesh(
-      new THREE.CircleGeometry(radius * 0.65, 18),
-      new THREE.MeshBasicMaterial({
-        color: 0x1e140e,
-        transparent: true,
-        opacity: 0.55,
-        depthWrite: false,
-      }),
-    );
-    scorch.rotation.x = -Math.PI * 0.5;
-    scorch.position.set(x, 0.04, z);
-    this.group.add(scorch);
-    this.scorches.push({ mesh: scorch, life: 0, maxLife: 1.8 });
+    if (++this.frameExplosions > 5) return;
+    const size = Math.min(1.25, .55 + radius * .15);
+    this.spawnBurst(x, .7, z, 0xffb020, 14, 9 * size, 1.35 * size);
+    this.spawnBurst(x, .85, z, 0xff5121, 10, 6.8 * size, 1.7 * size);
+    this.spawnBurst(x, .45, z, 0x50332a, 6, 5.1 * size, size);
+    this.spawnRing(x, .15, z, 0xffd462, .25, radius * 1.05, .26);
+    const scorch = this.scorches[this.nextScorch];
+    this.nextScorch = (this.nextScorch + 1) % SCORCHES;
+    scorch.mesh.position.set(x, .04, z);
+    scorch.mesh.scale.setScalar(radius * .62);
+    scorch.mesh.material.color.setHex(0x251508);
+    scorch.mesh.material.opacity = .46;
+    scorch.mesh.visible = true;
+    scorch.life = 0;
+    scorch.duration = 1.4;
   }
 
   spawnUpgradeAura(x: number, z: number, colorHex = 0x38e2ff): void {
-    this.spawnRing(x, 0.25, z, colorHex, 0.9, 2.7, 0.52);
-    this.spawnRing(x, 0.85, z, 0x7ef2ff, 0.6, 2.1, 0.46);
-    this.spawnBurst(x, 1.0, z, colorHex, 14, 4.2, 0.85);
+    this.spawnRing(x, .22, z, colorHex, .8, 2.6, .4);
+    if (!this.reduced) this.spawnRing(x, .65, z, colorHex, .45, 1.9, .32);
+    this.spawnBurst(x, .9, z, colorHex, 14, 4.6, .95);
   }
 
   update(dt: number, scrollDelta: number): void {
-    // Update particles
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
+    this.frameParticles = this.frameExplosions = 0;
+    let visible = 0;
+    const d = this.dummy;
+    for (const p of this.particles) {
+      if (p.life >= p.maxLife) continue;
       p.life += dt;
-      if (p.life >= p.maxLife) {
-        this.particles.splice(i, 1);
-        continue;
-      }
-      p.vy -= p.gravity * dt;
+      if (p.life >= p.maxLife) continue;
+      p.vy -= 18 * dt;
       p.x += p.vx * dt;
-      p.y = Math.max(0.05, p.y + p.vy * dt);
+      p.y = Math.max(.06, p.y + p.vy * dt);
       p.z += p.vz * dt;
-    }
-
-    this.instanced.count = this.particles.length;
-    for (let i = 0; i < this.particles.length; i++) {
-      const p = this.particles[i];
       const t = 1 - p.life / p.maxLife;
-      this.dummy.position.set(p.x, p.y, p.z);
-      this.dummy.rotation.set(p.life * 8, p.life * 5, 0);
-      this.dummy.scale.setScalar(p.scale * t);
-      this.dummy.updateMatrix();
-      this.instanced.setMatrixAt(i, this.dummy.matrix);
-      this.instanced.setColorAt(i, p.color);
-    }
-    this.instanced.instanceMatrix.needsUpdate = true;
-    if (this.instanced.instanceColor) this.instanced.instanceColor.needsUpdate = true;
-
-    // Update rings
-    for (let i = this.rings.length - 1; i >= 0; i--) {
-      const r = this.rings[i];
-      r.life += dt;
-      if (r.life >= r.maxLife) {
-        this.group.remove(r.mesh);
-        r.mesh.geometry.dispose();
-        (r.mesh.material as THREE.Material).dispose();
-        this.rings.splice(i, 1);
-        continue;
+      const size = p.scale * t;
+      d.position.set(p.x, p.y, p.z);
+      if (p.spark) {
+        d.rotation.set(-.52, p.angle, 0, 'YXZ');
+        d.scale.set(.53 * size, .53 * size, 3.8 * size);
+      } else {
+        d.rotation.set(p.life * 10, p.angle + p.life * 6, 0, 'YXZ');
+        d.scale.set(.7 * size, size, 1.2 * size);
       }
-      const p = r.life / r.maxLife;
-      const eased = 1 - (1 - p) * (1 - p);
-      r.mesh.scale.setScalar(r.startScale + (r.endScale - r.startScale) * eased);
-      r.mesh.position.y += dt * 1.4;
-      (r.mesh.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - p);
+      d.updateMatrix();
+      this.instanced.setMatrixAt(visible, d.matrix);
+      this.instanced.setColorAt(visible++, p.color);
     }
-
-    // Update scorch marks scrolling along with road
-    for (let i = this.scorches.length - 1; i >= 0; i--) {
-      const s = this.scorches[i];
+    this.instanced.count = visible;
+    if (visible) {
+      this.instanced.instanceMatrix.needsUpdate = true;
+      if (this.instanced.instanceColor) this.instanced.instanceColor.needsUpdate = true;
+    }
+    for (const r of this.rings) {
+      if (!r.mesh.visible) continue;
+      r.life += dt;
+      const t = Math.max(0, 1 - r.life / r.duration);
+      r.mesh.visible = t > 0;
+      r.mesh.scale.setScalar(r.end - (r.end - r.start) * t * t);
+      r.mesh.position.y += dt * .7;
+      r.mesh.material.opacity = (this.reduced ? .48 : .9) * t;
+    }
+    for (const s of this.scorches) {
+      if (!s.mesh.visible) continue;
       s.life += dt;
       s.mesh.position.z += scrollDelta;
-      if (s.life >= s.maxLife || s.mesh.position.z > 12) {
-        this.group.remove(s.mesh);
-        s.mesh.geometry.dispose();
-        (s.mesh.material as THREE.Material).dispose();
-        this.scorches.splice(i, 1);
-        continue;
-      }
-      (s.mesh.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - s.life / s.maxLife);
+      s.mesh.visible = s.life < s.duration && s.mesh.position.z < 12;
+      s.mesh.material.opacity = .46 * Math.max(0, 1 - s.life / s.duration);
     }
   }
 
   clear(): void {
-    this.particles = [];
+    for (const p of this.particles) p.maxLife = 0;
+    this.frameParticles = this.frameExplosions = 0;
     this.instanced.count = 0;
-    for (const r of this.rings) {
-      this.group.remove(r.mesh);
-      r.mesh.geometry.dispose();
-      (r.mesh.material as THREE.Material).dispose();
-    }
-    this.rings = [];
-    for (const s of this.scorches) {
-      this.group.remove(s.mesh);
-      s.mesh.geometry.dispose();
-      (s.mesh.material as THREE.Material).dispose();
-    }
-    this.scorches = [];
+    for (const effect of [...this.rings, ...this.scorches]) effect.mesh.visible = false;
   }
 
   dispose(): void {
     this.clear();
+    for (const pool of [this.rings, this.scorches]) {
+      pool[0].mesh.geometry.dispose();
+      for (const effect of pool) effect.mesh.material.dispose();
+    }
+    this.instanced.dispose();
     this.instanced.geometry.dispose();
-    (this.instanced.material as THREE.Material).dispose();
+    this.instanced.material.dispose();
   }
 }

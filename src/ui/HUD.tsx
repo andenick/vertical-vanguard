@@ -1,8 +1,10 @@
-import { getStageById } from '../data/stages';
+import { WEAPON_SPECS } from '../sim/weapons';
+import { Emblem } from './BattleIcons';
 import type { SimSnapshot } from '../sim/types';
-import { OVERDRIVE_CHARGE_MAX } from '../sim/types';
+import { OVERDRIVE_CHARGE_MAX, OVERDRIVE_DURATION } from '../sim/types';
 
 interface HUDProps {
+  blitz?: boolean;
   snap: SimSnapshot;
   muted: boolean;
   onToggleMute: () => void;
@@ -10,33 +12,26 @@ interface HUDProps {
   onOverdrive: () => void;
 }
 
-export function HUD({ snap, muted, onToggleMute, onPause, onOverdrive }: HUDProps) {
+export function HUD({ blitz=true, snap, muted, onToggleMute, onPause, onOverdrive }: HUDProps) {
   const isBoss = Boolean(snap.boss && snap.boss.hp > 0);
   const barCurrent = isBoss ? Math.ceil(snap.boss!.hp) : snap.remainingThreat;
   const barMax = isBoss ? Math.max(1, snap.boss!.maxHp) : Math.max(1, snap.initialThreat);
   const barPct = Math.max(0, Math.min(100, (barCurrent / barMax) * 100));
   const odPct = Math.min(100, (snap.overdriveCharge / OVERDRIVE_CHARGE_MAX) * 100);
+  const activePct = Math.min(100, Math.max(0, 100 * snap.overdriveTimer / OVERDRIVE_DURATION));
   const odReady = odPct >= 100 && !snap.overdriveActive;
 
   return (
     <div className="hud-layer" aria-label="Battle heads-up display">
-      {snap.mode === 'campaign' && snap.stageId >= 19 && snap.time < 2.8 && (
-        <div className="mission-intro">
-          <strong>{snap.stageName}</strong>
-          <span>{getStageById(snap.stageId).subtitle}</span>
-        </div>
-      )}
       <div className="hud-top-row">
         <div className="hud-left-stack">
           <div className="hud-chip" id="hud-stage-badge">
             {snap.mode === 'endless' ? `WAVE ${snap.wave}` : `STAGE ${snap.stageId}`}
             {snap.pureMode ? <span className="hud-pure-tag">PURE</span> : null}
           </div>
-          <div className="hud-sub-stats">
-            <span className="hud-weapon-pill">{snap.weaponName}</span>
-            <span className="hud-squad-pill">×{snap.soldiers}</span>
-          </div>
-          {snap.mode === 'campaign' && <span className="hud-rank">RANK {snap.rank}</span>}
+          <span className="hud-rank">
+            {blitz ? 'Blitz' : 'Classic'}{snap.mode === 'campaign' && ` · R${snap.rank}`}
+          </span>
         </div>
 
         <div className={`hud-threat-wrap ${isBoss ? 'is-boss' : ''}`} id="hud-threat-bar">
@@ -52,8 +47,10 @@ export function HUD({ snap, muted, onToggleMute, onPause, onOverdrive }: HUDProp
               <rect x="13" y="25" width="10" height="4.5" rx="1.2" fill="#f5ead4" stroke="#2c1d13" strokeWidth="1.5" />
             </svg>
           </div>
-          <div className="hud-bar-track">
-            <div className="hud-bar-fill" style={{ width: `${barPct}%` }} />
+          <div className="hud-bar-track" role="meter"
+            aria-label={isBoss ? 'Boss health' : 'Enemies remaining'}
+            aria-valuemin={0} aria-valuemax={barMax} aria-valuenow={barCurrent}>
+            <div className="hud-bar-fill" style={{ transform: `scaleX(${barPct/100})` }} />
             {isBoss && [65, 32].map(percent => (
               <span key={percent} aria-hidden="true" className="hud-phase-notch" style={{ left: `${percent}%` }} />
             ))}
@@ -100,23 +97,35 @@ export function HUD({ snap, muted, onToggleMute, onPause, onOverdrive }: HUDProp
         </div>
       </div>
 
-      {snap.shieldActive && (
-        <div className="hud-status-banner" id="hud-overdrive-banner">
-          {snap.overdriveActive ? 'OVERDRIVE · 2× FIRE & SHIELD' : 'BASTION SHIELD ACTIVE'}
-        </div>
-      )}
-
       <div className="hud-bottom-bar">
+        <div className="squad-strip">
+          {snap.shieldActive && <div className="hud-status-banner" id="hud-overdrive-banner">
+            {snap.overdriveActive ? `2× FIRE · ${snap.overdriveTimer.toFixed(1)}s` : 'SHIELD ACTIVE'}
+          </div>}
+          <div className="hud-sub-stats">
+            <span className="hud-squad-pill" aria-label={`${snap.soldiers} soldiers`}>
+              <Emblem name="squad" size={18}/>{snap.soldiers}
+            </span>
+            <span className="hud-kills" aria-label={`${snap.kills} enemies defeated`}><Emblem name="swords" size={18}/>{snap.kills}</span>
+          </div>
+          <div className="hud-weapon-pill" key={snap.weaponTier} title={snap.weaponName}>
+            <Emblem name="ammo" size={15}/>{WEAPON_SPECS[snap.weaponTier].shortName}
+            <span className="weapon-rating" aria-label={`Tier ${snap.weaponTier}`}>
+              {[1,2,3,4,5,6].map(k=><i key={k} className={k <= snap.weaponTier ? 'lit' : ''}/>)}
+            </span>
+          </div>
+        </div>
         <button
           id="btn-overdrive"
           type="button"
           className={`overdrive-btn ${odReady ? 'is-ready' : ''} ${snap.overdriveActive ? 'is-active' : ''}`}
           onClick={onOverdrive}
           disabled={!odReady}
-          aria-label={odReady ? 'Activate Overdrive barrage and shield' : `Overdrive charging ${Math.floor(odPct)} percent`}
-          style={{ '--od-pct': `${odPct}%` } as React.CSSProperties}
+          aria-label={snap.overdriveActive ? 'Overdrive active' : odReady ? 'Activate Overdrive barrage and shield' : `Overdrive charging ${Math.floor(odPct)} percent`}
+          style={{ '--od-pct': `${odPct}%`, '--active-pct': `${activePct}%` } as React.CSSProperties}
         >
           <span className="overdrive-inner">
+            <Emblem name="blitz" size={16}/>
             <span className="overdrive-label">{snap.overdriveActive ? 'MAX' : odReady ? 'FIRE!' : `${Math.floor(odPct)}%`}</span>
             <span className="overdrive-sub">VOLLEY</span>
           </span>

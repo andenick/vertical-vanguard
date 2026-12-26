@@ -1,3 +1,4 @@
+import { getStageById } from '../data/stages';
 import type { SimSnapshot } from '../sim/types';
 import { ModalDialog } from './ModalDialog';
 
@@ -25,6 +26,7 @@ export function ResultModal({
   return (
     <ModalDialog open={open} titleId="result-modal-title" dismissible={false}>
       <div className="result-wrap">
+        {snap.mode === 'campaign' && <span className="result-stage">Stage {snap.stageId} · {snap.stageName}</span>}
         <h1 id="result-modal-title" className={`result-heading ${won ? 'is-win' : 'is-loss'}`}>
           {won ? 'VICTORY' : snap.mode === 'endless' ? `WAVE ${snap.wave} FALLEN` : 'SQUAD DEFEATED'}
         </h1>
@@ -55,6 +57,14 @@ export function ResultModal({
             <span className="stat-lbl">Gold</span>
           </div>
         </div>
+
+        {!won && snap.mode === 'campaign' && (
+          <p className="modal-lead">
+            {snap.stageId >= 19 ? getStageById(snap.stageId).subtitle :
+              snap.boss ? 'Dodge the marked lanes, then line up your volley.' :
+              'Sweep across the front line. Tap Volley when it glows for rapid fire and a shield.'}
+          </p>
+        )}
 
         <div className="result-actions">
           {won && hasNextStage && (

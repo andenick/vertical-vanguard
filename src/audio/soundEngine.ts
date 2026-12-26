@@ -3,6 +3,13 @@ import type { SimEvent, WeaponTier } from '../sim/types';
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private output?: GainNode;
+  private limiter?: DynamicsCompressorNode;
+  private report?: AudioBuffer;
+  private debris?: AudioBuffer;
+  private lastBlastMs = -Infinity;
+  private lastBreakMs = -Infinity;
+  private lastLossMs = -Infinity;
   private lastShotMs = 0;
   private lastBarrelMs = 0;
   private lastGateMs = 0;
@@ -10,6 +17,9 @@ export class SoundEngine {
 
   setMuted(m: boolean): void {
     this.muted = m;
+    if (this.output && this.ctx) {
+      this.output.gain.setTargetAtTime(m ? 0 : .85, this.ctx.currentTime, .008);
+    }
   }
 
   isMuted(): boolean {
@@ -21,12 +31,51 @@ export class SoundEngine {
     if (!this.ctx && typeof window !== 'undefined') {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
-        this.ctx = new AudioCtx();
+        const ctx = this.ctx = new AudioCtx();
+        // One shared output keeps stacked volleys and blast chains below the ceiling.
+        this.limiter = ctx.createDynamicsCompressor();
+        this.limiter.threshold.value = -14;
+        this.limiter.knee.value = 5;
+        this.limiter.ratio.value = 10;
+        this.limiter.attack.value = .003;
+        this.limiter.release.value = .12;
+        this.output = ctx.createGain();
+        this.output.gain.value = .85;
+        this.limiter.connect(this.output);
+        this.output.connect(ctx.destination);
+        this.report = this.makeTransient(ctx, .065, .8);
+        this.debris = this.makeTransient(ctx, .29, .16);
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+  }
+
+  // Bake short noise envelopes once, avoiding per-round filters or sample downloads.
+  private makeTransient(ctx: AudioContext, seconds: number, brightness: number): AudioBuffer {
+    const buffer = ctx.createBuffer(1, Math.ceil(seconds * ctx.sampleRate), ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    const alpha = 1 - Math.pow(1 - brightness, 44100 / ctx.sampleRate);
+    let value = 0;
+    for (let i = 0; i < data.length; i++) {
+      value += (2 * Math.random() - 1 - value) * alpha;
+      const attack = Math.min(1, i / (ctx.sampleRate * .0015));
+      data[i] = value * attack * (1 - i / data.length) ** 3;
+    }
+    return buffer;
+  }
+
+  private noise(buffer: AudioBuffer | undefined, pitch: number, volume: number): void {
+    if (!buffer || !this.ctx || !this.limiter) return;
+    const source = this.ctx.createBufferSource();
+    const gain = this.ctx.createGain();
+    gain.gain.value = volume;
+    source.buffer = buffer;
+    source.playbackRate.value = pitch * (.96 + Math.random() * .08);
+    source.connect(gain);
+    gain.connect(this.limiter);
+    source.start();
   }
 
   private playTone(
@@ -37,7 +86,7 @@ export class SoundEngine {
     volume: number,
     delay = 0,
   ): void {
-    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    if (this.muted || !this.limiter || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime + delay;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -48,16 +97,18 @@ export class SoundEngine {
     gain.gain.linearRampToValueAtTime(volume, now + 0.006);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.limiter);
     osc.start(now);
     osc.stop(now + duration + 0.02);
   }
 
-  private playShot(tier: WeaponTier): void {
-    const now = performance.now();
+  private playShot(tier: WeaponTier, count: number, now: number): void {
     // Rate cap to ~18 Hz so 100 soldiers never clip audio
     if (now - this.lastShotMs < 55) return;
     this.lastShotMs = now;
+    const weight = Math.min(1, .55 + Math.sqrt(count) * .09);
+    const pitch = tier === 6 ? .48 : tier === 3 ? .65 : tier === 4 ? 1.18 : tier === 5 ? 1.7 : .94;
+    this.noise(this.report, pitch, weight * (tier === 5 ? .05 : .125));
     if (tier === 5) {
       this.playTone(920, 260, 0.085, 'sawtooth', 0.055);
     } else if (tier === 6) {
@@ -65,20 +116,21 @@ export class SoundEngine {
     } else if (tier === 3) {
       this.playTone(300, 90, 0.075, 'square', 0.05);
     } else if (tier === 4) {
-      this.playTone(540, 170, 0.04, 'sawtooth', 0.04);
+      this.playTone(380, 90, 0.069, 'triangle', 0.095);
     } else {
       this.playTone(430 + tier * 40, 140, 0.05, 'triangle', 0.045);
     }
   }
 
   processEvents(events: SimEvent[]): void {
-    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    if (this.muted || !this.limiter || !this.ctx || this.ctx.state !== 'running') return;
     const now = performance.now();
 
+    let blast = 0;
     for (const ev of events) {
       switch (ev.kind) {
         case 'shot':
-          this.playShot(ev.tier);
+          this.playShot(ev.tier, ev.count, now);
           break;
         case 'barrel_hit':
           if (now - this.lastBarrelMs > 60) {
@@ -87,6 +139,9 @@ export class SoundEngine {
           }
           break;
         case 'barrel_break':
+          if (now - this.lastBreakMs < 75) break;
+          this.lastBreakMs = now;
+          this.noise(this.debris, 1.68, .18);
           this.playTone(280, 95, 0.12, 'sawtooth', 0.09);
           this.playTone(520, 780, 0.14, 'triangle', 0.08, 0.03);
           break;
@@ -116,8 +171,13 @@ export class SoundEngine {
           }
           break;
         case 'explosion':
-          this.playTone(150, 36, 0.34, 'sawtooth', 0.15 * Math.min(1.2, ev.intensity));
-          this.playTone(95, 30, 0.4, 'sine', 0.16 * Math.min(1.2, ev.intensity));
+          blast = Math.max(blast, ev.intensity);
+          break;
+        case 'squad_loss':
+          if (now - this.lastLossMs < 170) break;
+          this.lastLossMs = now;
+          this.playTone(290, 105, .11, 'square', .037);
+          this.noise(this.debris, 1.4, .11);
           break;
         case 'weapon_upgrade':
           this.playTone(440, 554, 0.12, 'triangle', 0.1);
@@ -146,6 +206,14 @@ export class SoundEngine {
           this.playTone(210, 120, 0.42, 'sawtooth', 0.12, 0.2);
           break;
       }
+    }
+    // Mortar splash can trip dozens of sappers in the same frame.
+    if (blast > 0 && now - this.lastBlastMs >= 95) {
+      this.lastBlastMs = now;
+      const size = Math.min(1.2, blast);
+      this.noise(this.debris, 1.45 - size * .55, .36 * size);
+      this.playTone(210, 48, .21, 'triangle', .16 * size);
+      this.playTone(105, 35, .36, 'sine', .14 * size);
     }
   }
 }

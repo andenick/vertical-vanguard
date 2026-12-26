@@ -1,3 +1,4 @@
+import { BattleMode } from './BattleIcons';
 import { useEffect, useState } from 'react';
 import { CAMPAIGN_STAGES, getStageById } from '../data/stages';
 import { CHAPTERS } from '../data/frontiers';
@@ -7,6 +8,8 @@ import type { ArmoryState } from '../sim/types';
 import { ModalDialog } from './ModalDialog';
 
 interface StageSelectModalProps {
+  blitz?: boolean;
+  onToggleBlitz?: () => void;
   open: boolean;
   armory: ArmoryState;
   pureMode: boolean;
@@ -21,7 +24,7 @@ const chapters=CHAPTERS.map((name,i)=>({
   name, stages:CAMPAIGN_STAGES.filter(s=>s.act===i+1),
 }));
 
-export function StageSelectModal({open,armory,pureMode,rank,onRank,onTogglePure,onSelectStage,onClose}:StageSelectModalProps) {
+export function StageSelectModal({blitz=true,onToggleBlitz,open,armory,pureMode,rank,onRank,onTogglePure,onSelectStage,onClose}:StageSelectModalProps) {
   const [chapter,setChapter]=useState(0);
   const [guide,setGuide]=useState(false);
   useEffect(()=>{
@@ -33,6 +36,12 @@ export function StageSelectModal({open,armory,pureMode,rank,onRank,onTogglePure,
   const stages=chapters[chapter].stages;
   const threats=new Set(stages.flatMap(s=>s.events.flatMap(e=>e.type==='pack'?[e.kind]:[])));
 
+  if (blitz) {
+    threats.add('raider');
+    threats.add('shield');
+    threats.add('runner');
+  }
+
   return (
     <ModalDialog open={open} onClose={onClose} titleId="stage-modal-title" dismissible className="modal-wide campaign-map">
       <div className="modal-header">
@@ -40,6 +49,7 @@ export function StageSelectModal({open,armory,pureMode,rank,onRank,onTogglePure,
         <button className="atlas-tab" onClick={()=>setGuide(!guide)}>{guide?'Stages':'Field guide'}</button>
         <button id="btn-close-stages" type="button" className="modal-close-btn" onClick={onClose} aria-label="Close stage select">✕</button>
       </div>
+      {!guide && <BattleMode blitz={blitz} onToggle={onToggleBlitz}/>}
       <label className="map-select">Chapter
         <select id="chapter-select" value={chapter} onChange={e=>setChapter(Number(e.target.value))}>
           {chapters.map(({name,stages:list},i)=>
@@ -69,13 +79,14 @@ export function StageSelectModal({open,armory,pureMode,rank,onRank,onTogglePure,
           <small>Play any stage without Armory upgrades.</small>
         </label>
         {chapter<3 && <button className="atlas-tab frontier" onClick={()=>{setChapter(3);if(!pureMode)onTogglePure()}}>
-          Explore new stages 19–118 · Pure mode →
+          Explore new stages 19–118 · Pure mode
         </button>}
         <div className="stage-grid" key={chapter}>
           {stages.map(s=>{
             const stars=armory.stageStars[s.id]??0;
             const locked=!pureMode && s.id>armory.highestUnlocked;
             return <button key={s.id} id={`btn-stage-${s.id}`} type="button" disabled={locked}
+              aria-current={s.id===armory.highestUnlocked?'step':undefined}
               className={`stage-tile ${locked?'is-locked':''} ${stars===3?'is-mastered':''}`}
               onClick={()=>onSelectStage(s.id)}>
               <span className="stage-num">{s.id} <small>{locked?'Locked':'Rank '+(rank||rankFor(s.id))}</small></span>

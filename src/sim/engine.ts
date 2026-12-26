@@ -1,3 +1,4 @@
+import { BLITZ_START, blitzEncounter } from './blitz';
 import { advanceEnemy, applyAuras, profile, type Hostile } from './roster';
 import { rankFor } from './difficulty';
 import { getArmoryModifiers } from './armory';
@@ -78,6 +79,10 @@ export class GameSim {
   mode: GameMode = 'campaign';
   stageId = 1;
   rank = 1;
+  blitz = false;
+  private bank = 0;
+  private shellTimer = 0;
+  private rocketTimer = 0;
   private escort?: Hostile;
   private escortPhase = 1;
   private shotScale = 1;
@@ -156,7 +161,11 @@ export class GameSim {
     return out;
   }
 
-  private resetCommon(armory: ArmoryState, pureMode: boolean): void {
+  private resetCommon(armory: ArmoryState, pureMode: boolean, blitz: boolean): void {
+    this.blitz = blitz;
+    this.bank = 0;
+    this.rocketTimer = .4;
+    this.shellTimer = 1.35;
     this.currentArmory = armory;
     this.pureMode = pureMode;
     const mods = getArmoryModifiers(armory, pureMode);
@@ -202,10 +211,18 @@ export class GameSim {
     this.timelineCursor = 0;
     this.events = [];
     this.nextEntityId = 1;
+    if (blitz) {
+      this.weaponTier = 4;
+      this.fireCooldown = 0;
+      this.fireRateMult *= 1.48;
+      this.damageMult *= 1.65;
+      this.bonusPierce = 1;
+      this.overdriveCharge = 35;
+    }
   }
 
-  startCampaignStage(stage: StageConfig, armory: ArmoryState, pureMode = false): void {
-    this.resetCommon(armory, pureMode);
+  startCampaignStage(stage: StageConfig, armory: ArmoryState, pureMode = false, blitz = false): void {
+    this.resetCommon(armory, pureMode, blitz);
     this.mode = 'campaign';
     this.stageId = stage.id;
     this.rank = stage.rank ?? rankFor(stage.id);
@@ -218,7 +235,13 @@ export class GameSim {
     this.baseGoldReward = stage.goldReward;
 
     const mods = getArmoryModifiers(armory, pureMode);
-    this.soldiers = stage.startSoldiers + mods.bonusSoldiers;
+    this.soldiers = (blitz ? BLITZ_START : stage.startSoldiers) + mods.bonusSoldiers;
+    if (blitz) {
+      const battle = blitzEncounter(stage, stage.id, this.rank);
+      this.scrollSpeed = battle.speed;
+      this.parTimeSec = Math.round(battle.boss.at + 10 + this.rank * .24);
+      stage = { ...stage, events: battle.events, boss: battle.boss };
+    }
     this.squadWidth = computeSquadWidth(this.soldiers);
 
     this.timeline = [...stage.events].sort((a, b) => a.at - b.at);
@@ -233,25 +256,31 @@ export class GameSim {
     this.initialThreat = Math.max(1, totalEnemies + 1); // +1 for boss marker
     this.remainingThreat = this.initialThreat;
     this.status = 'playing';
+    if (this.blitz) this.spawnDueEvents();
   }
 
-  startEndless(armory: ArmoryState): void {
-    this.resetCommon(armory, false);
+  startEndless(armory: ArmoryState, blitz = false): void {
+    this.resetCommon(armory, false, blitz);
     this.mode = 'endless';
     this.stageId = 0;
     this.stageName = 'Endless Gauntlet';
     this.biome = getEndlessBiome(1);
     this.scrollSpeed = 6.0;
     const mods = getArmoryModifiers(armory, false);
-    this.soldiers = 2 + mods.bonusSoldiers;
+    this.soldiers = (blitz ? BLITZ_START : 2) + mods.bonusSoldiers;
     this.squadWidth = computeSquadWidth(this.soldiers);
     this.timeline = [];
     this.enqueueEndlessWave(1, 0);
     this.status = 'playing';
+    if (this.blitz) this.spawnDueEvents();
   }
 
   private enqueueEndlessWave(wave: number, startTime: number): void {
     this.wave = wave;
+    if (this.blitz) {
+      this.rank = Math.min(24, wave * 2);
+      this.shellTimer = 1.35;
+    }
     this.biome = getEndlessBiome(wave);
     this.scrollSpeed = Math.min(8.2, 5.8 + (wave - 1) * 0.25);
     const dps = computeSquadDps(
@@ -261,7 +290,9 @@ export class GameSim {
       this.damageMult,
       this.twinVolley,
     );
-    const seg = generateEndlessWave(wave, dps, startTime);
+    const classic = generateEndlessWave(wave, dps, startTime);
+    const seg = this.blitz ? blitzEncounter(classic, wave, Math.min(24, wave * 2), startTime, true) : classic;
+    if ('speed' in seg) this.scrollSpeed = seg.speed;
     this.timeline = seg.events;
     this.timelineCursor = 0;
     this.pendingBoss = seg.boss;
@@ -311,6 +342,7 @@ export class GameSim {
     this.draftOptions = [];
     this.enqueueEndlessWave(this.wave + 1, this.time + 0.5);
     this.status = 'playing';
+    if (this.blitz) this.spawnDueEvents();
   }
 
   setTargetX(x: number): void {
@@ -321,9 +353,9 @@ export class GameSim {
     if (this.status !== 'playing') return false;
     if (this.overdriveCharge < OVERDRIVE_CHARGE_MAX || this.overdriveTimer > 0) return false;
     this.overdriveCharge = 0;
-    this.overdriveTimer = OVERDRIVE_DURATION;
+    this.overdriveTimer = this.blitz ? 1.85 : OVERDRIVE_DURATION;
     this.shieldActive = true;
-    this.shieldTimer = Math.max(this.shieldTimer, OVERDRIVE_DURATION);
+    this.shieldTimer = Math.max(this.shieldTimer, this.overdriveTimer);
     this.emit({ kind: 'overdrive', x: this.playerX, z: PLAYER_Z });
     return true;
   }
@@ -358,7 +390,7 @@ export class GameSim {
       this.soldiers = 0;
       this.frontHp = 0;
       this.status = 'defeat';
-      this.goldEarned = Math.round(this.kills * 1.5);
+      this.goldEarned = Math.round(this.kills * (this.blitz ? .15 : 1.5));
       this.emit({ kind: 'defeat' });
     }
   }
@@ -377,7 +409,7 @@ export class GameSim {
           this.soldiers = 0;
           this.frontHp = 0;
           this.status = 'defeat';
-          this.goldEarned = Math.round(this.kills * 1.5);
+          this.goldEarned = Math.round(this.kills * (this.blitz ? .15 : 1.5));
           this.emit({ kind: 'defeat' });
         }
       }
@@ -410,6 +442,12 @@ export class GameSim {
     });
   }
 
+  private spawnDueEvents(): void {
+    while (this.timelineCursor < this.timeline.length && this.timeline[this.timelineCursor].at <= this.time) {
+      this.spawnTimelineEvent(this.timeline[this.timelineCursor++]);
+    }
+  }
+
   private spawnTimelineEvent(ev: StageTimelineEvent): void {
     if (ev.type === 'gate') {
       const gate: GateEntity = {
@@ -418,7 +456,7 @@ export class GameSim {
         maxGain: ev.maxGain,
         x: ev.x,
         baseX: ev.x,
-        z: SPAWN_Z,
+        z: ev.spawnZ ?? SPAWN_Z,
         width: ev.width,
         op: ev.op as GateOp,
         value: ev.value,
@@ -438,7 +476,7 @@ export class GameSim {
       this.barrels.push({
         id: this.allocId(),
         x: ev.x,
-        z: SPAWN_Z,
+        z: ev.spawnZ ?? SPAWN_Z,
         radius: ev.radius ?? 0.92,
         hp: ev.hp,
         maxHp: ev.hp,
@@ -457,7 +495,7 @@ export class GameSim {
       });
     } else if (ev.type === 'pack') {
       const count = ev.count;
-      const cols = Math.max(1, Math.ceil(Math.sqrt(count * (ev.spreadX / Math.max(0.8, ev.spreadZ)))));
+      const cols = ev.columns ?? Math.max(1, Math.ceil(Math.sqrt(count * (ev.spreadX / Math.max(0.8, ev.spreadZ)))));
       const rows = Math.ceil(count / cols);
       for (let i = 0; i < count; i++) {
         const r = Math.floor(i / cols);
@@ -465,8 +503,11 @@ export class GameSim {
         const inRow = r === rows - 1 ? count - r * cols : cols;
         const ox = inRow > 1 ? ((c / (inRow - 1)) - 0.5) * ev.spreadX : 0;
         const oz = rows > 1 ? ((r / (rows - 1)) - 0.5) * ev.spreadZ : 0;
-        const jitterX = Math.sin(i * 12.9898 + ev.at * 7.1) * 0.12;
-        const jitterZ = Math.cos(i * 4.1414 + ev.at * 3.7) * 0.12;
+        const front = ev.front === 'wedge' ? -Math.abs(ox) * .68 :
+          ev.front === 'pincer' ? Math.abs(ox) * .68 - 2.9 :
+          ev.front === 'diagonal' ? ox * .36 - 1.6 : 0;
+        const jitterX = Math.sin(i * 12.9898 + ev.at * 7.1) * (ev.columns ? .035 : .12);
+        const jitterZ = Math.cos(i * 4.1414 + ev.at * 3.7) * (ev.columns ? .035 : .12);
         const unit = profile(ev.kind);
         const defaultSpeed = this.scrollSpeed * unit.speed;
         const defaultRadius = ev.kind === 'neutral' ? 0.65 : ev.kind === 'runner' || ev.kind === 'bombardier' ? .45 : Math.min(.68, .45 * unit.size);
@@ -474,8 +515,8 @@ export class GameSim {
           id: this.allocId(),
           kind: ev.kind,
           x: Math.max(-ROAD_HALF_WIDTH + 0.7, Math.min(ROAD_HALF_WIDTH - 0.7, ev.x + ox + jitterX)),
-          z: SPAWN_Z + oz + jitterZ,
-          radius: defaultRadius,
+          z: (ev.spawnZ ?? SPAWN_Z) + oz + front + jitterZ,
+          radius: ev.columns ? .29 : defaultRadius,
           hp: ev.hp,
           maxHp: ev.hp,
           speed: ev.speed ?? defaultSpeed,
@@ -603,7 +644,7 @@ export class GameSim {
       e.dead = true;
       this.kills += 1;
       this.remainingThreat = Math.max(1, this.remainingThreat - 1);
-      this.overdriveCharge = Math.min(OVERDRIVE_CHARGE_MAX, this.overdriveCharge + 3.5);
+      this.overdriveCharge = Math.min(OVERDRIVE_CHARGE_MAX, this.overdriveCharge + (this.blitz ? (this.overdriveTimer > 0 ? 0 : .49) : 3.5));
       this.emit({ kind: 'enemy_kill', id: e.id, x: e.x, z: e.z, kindType: e.kind });
       if (talent === 'blast') this.triggerExplosion(e.x, e.z, 2.8, e.maxHp * 2.2);
       if (talent === 'split' && e.z < PLAYER_Z - 1) {
@@ -647,10 +688,10 @@ export class GameSim {
         this.status = 'victory';
         const underPar = this.time <= this.parTimeSec;
         const closePar = this.time <= this.parTimeSec * 1.3;
-        if (this.soldiers >= 10 && underPar) this.stars = 3;
-        else if (this.soldiers >= 4 || closePar) this.stars = 2;
+        if (this.soldiers >= (this.blitz ? 50 : 10) && underPar) this.stars = 3;
+        else if (this.soldiers >= (this.blitz ? 18 : 4) || closePar) this.stars = 2;
         else this.stars = 1;
-        this.goldEarned = Math.round(this.baseGoldReward * (0.7 + this.stars * 0.25) + this.kills);
+        this.goldEarned = Math.round(this.baseGoldReward * (0.7 + this.stars * 0.25) + Math.round(this.kills * (this.blitz ? .15 : 1)));
         this.emit({ kind: 'victory', stars: this.stars, goldEarned: this.goldEarned });
       } else {
         this.goldEarned += 45 + this.wave * 20;
@@ -664,12 +705,15 @@ export class GameSim {
     const spec = WEAPON_SPECS[this.weaponTier];
     const nEff = effectiveSquadCount(this.soldiers);
     // Keep projectile entity count crisp and readable even with huge armies while preserving 100% exact DPS
-    const visualStreams = Math.min(Math.max(1, Math.min(this.soldiers, 8)), 8);
+    // Alternate interleaved half-volleys to make automatic fire continuous.
+    const visualStreams = Math.min(this.soldiers, this.blitz ? 16 : 8);
+    const banks = this.blitz && visualStreams > 1 ? 2 : 1;
+    const velocity = spec.speed * (this.blitz ? 1.35 : 1);
     const dmgScale = nEff / visualStreams;
     const totalPellets = spec.pellets + (this.twinVolley ? 1 : 0);
     const spreadSpan = Math.min(this.squadWidth * 0.85, Math.max(0.15, (visualStreams - 1) * 0.48));
 
-    for (let s = 0; s < visualStreams; s++) {
+    for (let s = this.bank % banks; s < visualStreams; s += banks) {
       const ox = visualStreams === 1 ? 0 : ((s / (visualStreams - 1)) - 0.5) * spreadSpan;
       const sx = Math.max(-ROAD_HALF_WIDTH + 0.2, Math.min(ROAD_HALF_WIDTH - 0.2, this.playerX + ox));
       for (let p = 0; p < totalPellets; p++) {
@@ -681,8 +725,8 @@ export class GameSim {
           x: sx,
           z: PLAYER_Z - 0.5,
           prevZ: PLAYER_Z - 0.2,
-          vx: (pSpread + jitter) * spec.speed,
-          vz: -spec.speed,
+          vx: (pSpread + jitter) * velocity,
+          vz: -velocity,
           damage: spec.damage * dmgScale * this.damageMult,
           gatePower: (this.gatePower * dmgScale) / Math.max(1, totalPellets),
           barrelMult: this.barrelMult,
@@ -696,7 +740,8 @@ export class GameSim {
       }
     }
 
-    this.emit({ kind: 'shot', tier: this.weaponTier, count: visualStreams });
+    this.bank++;
+    this.emit({ kind: 'shot', tier: this.weaponTier, count: Math.ceil(visualStreams / banks) });
   }
 
   step(dtInput = FIXED_DT): void {
@@ -714,11 +759,7 @@ export class GameSim {
       }
     }
 
-    // Spawn timeline events
-    while (this.timelineCursor < this.timeline.length && this.timeline[this.timelineCursor].at <= this.time) {
-      this.spawnTimelineEvent(this.timeline[this.timelineCursor]);
-      this.timelineCursor++;
-    }
+    this.spawnDueEvents();
 
     // Spawn boss on schedule
     if (this.pendingBoss && !this.bossSpawned && this.time >= this.pendingBoss.at) {
@@ -816,7 +857,25 @@ export class GameSim {
     this.fireCooldown -= dt;
     if (this.fireCooldown <= 0 && this.soldiers > 0) {
       this.fireVolley();
-      this.fireCooldown = 1 / (spec.fireRate * this.fireRateMult * overdriveMult);
+      const banks = this.blitz && this.soldiers > 1 ? 2 : 1;
+      const interval = 1 / (spec.fireRate * this.fireRateMult * overdriveMult * banks);
+      this.fireCooldown = this.blitz ? Math.max(0, this.fireCooldown + interval) : interval;
+    }
+
+    // Shoulder launchers fire outwards so a squad can carve a path in a crowd
+    // without losing focus on the gate or armored target directly ahead.
+    if (this.blitz && (this.rocketTimer -= dt) <= 0) {
+      this.rocketTimer += this.overdriveTimer > 0 ? .42 : .84;
+      for (const side of [-1, 1]) {
+        this.projectiles.push({
+          id: this.allocId(), x: this.playerX + side * this.squadWidth * .33,
+          z: PLAYER_Z - .65, prevZ: PLAYER_Z - .65, vx: side * 3.6, vz: -49,
+          damage: (14 + this.rank * .68) * this.damageMult, gatePower: 2,
+          barrelMult: this.barrelMult, pierceLeft: 1, splashRadius: 2,
+          tier: 6, isHero: false, alive: true, hitIds: [],
+        });
+      }
+      this.emit({kind: 'shot', tier: 6, count: 2});
     }
 
     // Optional Champion Hero bonus piercing bolt
@@ -847,13 +906,17 @@ export class GameSim {
 
     applyAuras(this.enemies, dt);
 
+    // Blitz fights at close range so players see each incoming formation before
+    // cutting through it. Longer range resumes as the boss enters the arena.
+    const range = this.blitz ? (this.boss ? -23 : -14.5 - this.rank * .125) : FIRE_RANGE_Z;
+
     // Advance projectiles with swept AABB collision (no tunneling!)
     for (const p of this.projectiles) {
       if (!p.alive) continue;
       p.prevZ = p.z;
       p.x += p.vx * dt;
       p.z += p.vz * dt;
-      if (p.z < FIRE_RANGE_Z || Math.abs(p.x) > ROAD_HALF_WIDTH + 1.5) {
+      if (p.z < range || Math.abs(p.x) > ROAD_HALF_WIDTH + 1.5) {
         p.alive = false;
         continue;
       }
@@ -903,7 +966,7 @@ export class GameSim {
             if (offset && Math.abs(x)>4.85) continue;
             this.hazards.push({
               launchX:e.x, launchZ:e.z, id:this.allocId(), x:Math.max(-3.6, Math.min(3.6,x)), z:PLAYER_Z,
-              radius:shot.radius, damage:shot.damage*this.shotScale, telegraphDuration:shot.fuse,
+              radius:shot.radius, damage:shot.damage*this.shotScale*(this.blitz ? 3 : 1), telegraphDuration:shot.fuse,
               elapsed:0, exploded:false, source:'bombardier', zoneKind:'circle', width:0, length:0,
             });
           }
@@ -931,6 +994,26 @@ export class GameSim {
     }
     this.enemies = this.enemies.filter((e) => !e.dead);
 
+    // Lock the target once, then give the player a full dodge window. Avoid
+    // overlapping the boss tells, simultaneous mortars or forced divider lanes.
+    if (this.blitz && !this.boss) {
+      this.shellTimer -= dt;
+      const divided = this.dividers.some(d => d.zStart < PLAYER_Z + 1.2 &&
+        d.zEnd > PLAYER_Z - 1.2 - 1.4 * this.scrollSpeed);
+      if (this.shellTimer <= 0 && !divided && !this.hazards.length) {
+        const pressure = (this.rank - 1) / 23;
+        this.hazards.push({
+          id: this.allocId(), source: 'artillery', zoneKind: 'circle',
+          x: this.playerX, z: PLAYER_Z, radius: 1.75 + pressure * .28,
+          launchX: this.playerX < 0 ? 5 : -5, launchZ: -18,
+          damage: Math.max(330 + this.rank * 8, this.soldiers * BASE_SOLDIER_HP * .36),
+          telegraphDuration: 1.26 - pressure * .31,
+          elapsed: 0, exploded: false, width: 0, length: 0,
+        });
+        this.shellTimer = 3.05 - pressure * .8;
+      }
+    }
+
     // Step hazards (Bombardier mortars)
     for (const h of this.hazards) {
       if (h.exploded) continue;
@@ -954,7 +1037,7 @@ export class GameSim {
         boss: this.boss,
         playerX: this.playerX,
         dt,
-        damagePlayer: (amt) => this.damagePlayer(amt*this.shotScale),
+        damagePlayer: (amt) => this.damagePlayer(amt*this.shotScale*(this.blitz ? 10 + this.rank * .26 : 1)),
         spawnBarrel: (x, z, hp, reward) => {
           this.barrels.push({
             id: this.allocId(),
@@ -990,9 +1073,19 @@ export class GameSim {
         },
         emit: (ev) => this.emit(ev),
       });
-      if (this.escort && this.boss.phase > this.escortPhase) {
+      if (this.blitz && this.boss.phase > this.escortPhase) {
+        // Give each phase a guard line that physically intercepts the barrage.
+        this.spawnTimelineEvent({
+          type: 'pack', at: this.time, kind: 'shield', count: 26, columns: 13,
+          x: 0, spawnZ: Math.min(-7, this.boss.z + 2.8), spreadX: 8.4, spreadZ: 1.4,
+          hp: 14 + this.rank * 1.5, speed: 6.7, damage: 34, steerSpeed: .32,
+        });
+        this.initialThreat += 26;
+        this.remainingThreat += 26;
+      }
+      if ((this.escort || this.blitz) && this.boss.phase > this.escortPhase) {
         this.escortPhase = this.boss.phase;
-        this.spawnEscort(this.escort, Math.min(-8,this.boss.z-1), this.boss.x, 10 + this.rank*1.8);
+        if (this.escort) this.spawnEscort(this.escort, Math.min(-8,this.boss.z-1), this.boss.x, 10 + this.rank*1.8);
       }
     }
 

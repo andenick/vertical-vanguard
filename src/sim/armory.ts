@@ -113,11 +113,12 @@ export function getArmoryModifiers(armory: ArmoryState, pureMode: boolean) {
   };
 }
 
-export function loadArmoryState(): ArmoryState {
+export function loadArmoryState(defaultControl: ArmoryState['controlMode'] = 'drag'): ArmoryState {
+  const fresh = () => ({ ...createDefaultArmoryState(), controlMode: defaultControl });
   try {
-    if (typeof localStorage === 'undefined') return createDefaultArmoryState();
+    if (typeof localStorage === 'undefined') return fresh();
     const raw = localStorage.getItem(SAVE_STORAGE_KEY);
-    if (!raw) return createDefaultArmoryState();
+    if (!raw) return fresh();
     const parsed = JSON.parse(raw) as Partial<ArmoryState>;
     const clampRank = (v: unknown) =>
       typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(MAX_UPGRADE_RANK, Math.floor(v))) : 0;
@@ -149,7 +150,7 @@ export function loadArmoryState(): ArmoryState {
       controlMode: parsed.controlMode === 'direct' ? 'direct' : 'drag',
     };
   } catch {
-    return createDefaultArmoryState();
+    return fresh();
   }
 }
 

@@ -47,6 +47,37 @@ interface GateVisual {
   lastKey: string;
 }
 
+// Projectiles point along local +Z. The white-hot tip and diminishing tail
+// share a single draw call and a per-instance weapon tint.
+function tracerGeometry() {
+  const geometry = new THREE.CylinderGeometry(.078, .008, 1, 5, 4)
+    .rotateX(Math.PI / 2).translate(0,0,-.43);
+  const v = geometry.attributes.position;
+  const colors = new THREE.BufferAttribute(new Float32Array(v.count * 4), 4);
+  for (let i = 0; i < v.count; i++) {
+    const t = THREE.MathUtils.clamp(v.getZ(i) + .93, 0, 1);
+    const brightness = .8 + .9*t + 7*t**8;
+    colors.setXYZW(i, brightness, brightness, brightness, Math.min(1, t*1.55));
+  }
+  geometry.setAttribute('color', colors);
+  return geometry;
+}
+
+// Release retired world objects but leave shared textures in their bounded caches.
+function retire(root: THREE.Object3D) {
+  root.removeFromParent();
+  const resources = new Set<THREE.Material | THREE.BufferGeometry>();
+  root.traverse(object => {
+    if (object instanceof THREE.Mesh) resources.add(object.geometry);
+    if (object instanceof THREE.Mesh || object instanceof THREE.Sprite) {
+      const mat = object.material;
+      if (Array.isArray(mat)) mat.forEach(m => resources.add(m));
+      else resources.add(mat);
+    }
+  });
+  for (const resource of resources) resource.dispose();
+}
+
 export class BattleRenderer {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -67,7 +98,8 @@ export class BattleRenderer {
   // Instanced pools
   private squad = new SquadModels();
   private legion = new Legion();
-  private bulletPool: THREE.InstancedMesh;
+  private bulletPool: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private tracerTint = new THREE.Color();
 
   private heroMesh: THREE.Group;
   private squadBadge: THREE.Sprite;
@@ -93,11 +125,12 @@ export class BattleRenderer {
   private lastScrollDist = 0;
   private dummy = new THREE.Object3D();
   private lastBadgeText = '';
+  private roomBehindSquad = false;
   private calloutId = 1;
   private calloutCb?: (c: FloatingCallout) => void;
   private tempVec = new THREE.Vector3();
 
-  constructor(container: HTMLElement, onCallout?: (c: FloatingCallout) => void) {
+  constructor(container: HTMLElement, onCallout?: (c: FloatingCallout) => void, canvas?: HTMLCanvasElement) {
     this.container = container;
     this.calloutCb = onCallout;
 
@@ -106,8 +139,9 @@ export class BattleRenderer {
     this.camera.position.set(0, 17.8, 16.4);
     this.camera.lookAt(0, 0.2, -5.6);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    const mobile = window.matchMedia('(pointer: coarse)').matches;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -146,11 +180,15 @@ export class BattleRenderer {
 
     // Projectile instanced pool
     this.bulletPool = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.13, 0.12, 0.92),
-      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+      tracerGeometry(),
+      new THREE.MeshBasicMaterial({
+        vertexColors: true, toneMapped: false, transparent: true, depthWrite: false,
+      }),
       360,
     );
 
+    this.bulletPool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.bulletPool.frustumCulled = false;
     this.scene.add(this.legion.group,this.bulletPool);
 
     // Hero Champion & squad badges
@@ -161,6 +199,7 @@ export class BattleRenderer {
     this.squadBadge = new THREE.Sprite(
       new THREE.SpriteMaterial({
         map: getNumberBadgeTexture('3', 'squad'),
+        toneMapped: false,
         depthTest: false,
       }),
     );
@@ -250,6 +289,14 @@ export class BattleRenderer {
     const halfWidth = Math.tan(THREE.MathUtils.degToRad(30.5 / 2));
     this.camera.fov = Math.max(48, THREE.MathUtils.radToDeg(2 * Math.atan(halfWidth / this.camera.aspect)));
     this.camera.updateProjectionMatrix();
+    // Decide only at resize, so camera recoil cannot move the badge between
+    // rows. Reserve the bottom 110 px for thumbs and touch controls.
+    const framing = this.camera.clone();
+    framing.position.set(0, 17.8, 16.4);
+    framing.lookAt(0, .2, -5.6);
+    framing.updateMatrixWorld();
+    const rear = this.tempVec.set(0, .32, PLAYER_Z + 2.8).project(framing);
+    this.roomBehindSquad = (1 + rear.y) * h / 2 >= 110;
     this.renderer.setSize(w, h, false);
   }
 
@@ -269,6 +316,7 @@ export class BattleRenderer {
   }
 
   processEvents(events: SimEvent[]): void {
+    let hits = 0;
     for (const ev of events) {
       if (ev.kind === 'shot' && !ev.isHero) {
         this.squad.fire();
@@ -293,11 +341,13 @@ export class BattleRenderer {
       } else if (ev.kind === 'gate_trigger') {
         this.vfx.spawnUpgradeAura(ev.x, ev.z, ev.positive ? 0x3de0ff : 0xff3b3b);
         this.emitCallout(ev.label, ev.x, ev.z, ev.positive ? '#72f0ff' : '#ff6b6b');
+      } else if (ev.kind === 'enemy_hit' && hits++ < 8) {
+        this.vfx.spawnBurst(ev.x, 0.72, ev.z, 0xffd040, 2, 4.2, .68);
       } else if (ev.kind === 'enemy_kill') {
         this.vfx.spawnBurst(ev.x, 0.65, ev.z, ev.kindType === 'shield' ? 0x6f7a88 : 0xd63636, 7, 4.8, 0.78);
       } else if (ev.kind === 'explosion') {
         this.vfx.spawnExplosion(ev.x, ev.z, ev.radius);
-        this.shakeMag = Math.max(this.shakeMag, 0.34 * Math.min(1.4, ev.intensity));
+        this.shakeMag = Math.max(this.shakeMag, ev.radius <= 2.3 ? .07 : .28 * Math.min(1.4, ev.intensity));
       } else if (ev.kind === 'weapon_upgrade') {
         this.vfx.spawnUpgradeAura(ev.x, ev.z, 0xffd24d);
         this.emitCallout(`${ev.name.toUpperCase()}!`, ev.x, ev.z - 1.5, '#ffe066');
@@ -351,12 +401,12 @@ export class BattleRenderer {
     this.camera.lookAt(attractX * 0.35, 0.2, isTitleAttract ? -3.4 : -5.6 - bossPull * 0.6);
 
     this.syncPlayerSquad(sim, dt, isTitleAttract);
-    this.legion.update(sim.enemies);
+    this.legion.update(sim.enemies, isTitleAttract ? performance.now()*.005 : 0);
     this.syncProjectiles(sim);
     this.syncBarrels(sim, dt);
     this.syncGates(sim);
     this.syncDividers(sim);
-    this.attacks.update(sim.hazards, sim.boss);
+    this.attacks.update(sim.hazards, sim.boss, sim.playerX, sim.shieldActive);
     this.syncBoss(sim, dt);
 
     this.renderer.render(this.scene, this.camera);
@@ -380,11 +430,14 @@ export class BattleRenderer {
       (this.squadBadge.material as THREE.SpriteMaterial).needsUpdate = true;
     }
     this.squadBadge.visible = sim.soldiers > 0;
-    this.squadBadge.position.set(badgeX, 2.85, z - 0.4);
+    const rear = !title && sim.blitz && this.roomBehindSquad;
+    this.squadBadge.position.set(badgeX, rear ? .32 : 2.85, z + (rear ? 2.8 : -.4));
+    this.squadBadge.scale.set(rear ? 1.24 : 1.5, rear ? .74 : .9, 1);
 
     // Frontline green squad health bar (matches App Store Shots 7-8)
     this.squadHpBg.visible = sim.soldiers > 0;
-    this.squadHpBg.position.set(badgeX, 2.0, z - 0.65);
+    this.squadHpBg.position.set(badgeX, rear ? .31 : 2, z + (rear ? 3.25 : -.65));
+    this.squadHpBg.scale.x = rear ? .82 : 1;
     const ratio = Math.max(0.04, Math.min(1, sim.frontHp / Math.max(1, sim.maxSoldierHp)));
     this.squadHpFill.scale.x = ratio;
     this.squadHpFill.position.x = -(1 - ratio) * 0.99;
@@ -411,14 +464,15 @@ export class BattleRenderer {
     for (let i = 0; i < count; i++) {
       const p = projs[i];
       const spec = WEAPON_SPECS[p.tier];
-      this.dummy.position.set(p.x, 0.56, p.z);
+      this.dummy.position.set(p.x, 0.63, p.z);
       this.dummy.rotation.set(0, Math.atan2(p.vx, p.vz), 0);
-      const sx = p.isHero ? 1.8 : p.tier === 6 ? 2.4 : p.tier === 5 ? 1.5 : 1.0;
-      const sz = (Math.hypot(p.vx, p.vz) / 46) * (p.isHero ? 1.55 : 1);
+      const sx = p.isHero ? 1.9 : p.tier === 6 ? 2.15 : p.tier === 5 ? 1.36 : p.tier === 3 ? .79 : .99;
+      const trail = p.isHero || p.tier === 5 ? 2.5 : p.tier === 6 ? 1.3 : 1.78;
+      const sz = (Math.hypot(p.vx, p.vz) / 52) * trail * (.67 + ((p.id*7) % 11)*.068);
       this.dummy.scale.set(sx, sx, sz);
       this.dummy.updateMatrix();
       this.bulletPool.setMatrixAt(i, this.dummy.matrix);
-      this.bulletPool.setColorAt(i, new THREE.Color(p.isHero ? 0x70f3ff : spec.colorHex));
+      this.bulletPool.setColorAt(i, this.tracerTint.setHex(p.isHero ? 0x70f3ff : spec.colorHex));
     }
     this.bulletPool.instanceMatrix.needsUpdate = true;
     if (this.bulletPool.instanceColor) this.bulletPool.instanceColor.needsUpdate = true;
@@ -448,6 +502,7 @@ export class BattleRenderer {
         const badge = new THREE.Sprite(
           new THREE.SpriteMaterial({
             map: getNumberBadgeTexture(hpText, 'barrel'),
+            toneMapped: false,
             depthTest: false,
           }),
         );
@@ -479,7 +534,7 @@ export class BattleRenderer {
 
     for (const [id, vis] of this.barrelVisuals.entries()) {
       if (!alive.has(id)) {
-        this.scene.remove(vis.group);
+        retire(vis.group);
         this.barrelVisuals.delete(id);
       }
     }
@@ -498,6 +553,7 @@ export class BattleRenderer {
           new THREE.PlaneGeometry(g.width, 2.35),
           new THREE.MeshBasicMaterial({
             map: getGateTexture(g.label, positive, g.op === 'stat'),
+            toneMapped: false,
             transparent: true,
             opacity: 0.92,
             side: THREE.DoubleSide,
@@ -528,7 +584,7 @@ export class BattleRenderer {
 
     for (const [id, vis] of this.gateVisuals.entries()) {
       if (!alive.has(id)) {
-        this.scene.remove(vis.group);
+        retire(vis.group);
         this.gateVisuals.delete(id);
       }
     }
@@ -555,7 +611,7 @@ export class BattleRenderer {
     }
     for (const [id, mesh] of this.dividerVisuals.entries()) {
       if (!alive.has(id)) {
-        this.scene.remove(mesh);
+        retire(mesh);
         this.dividerVisuals.delete(id);
       }
     }
@@ -575,14 +631,14 @@ export class BattleRenderer {
     }
     if (!boss || boss.hp <= 0) {
       if (this.bossRig) {
-        this.scene.remove(this.bossRig.root);
+        retire(this.bossRig.root);
         this.bossRig = null;
       }
       return;
     }
 
     if (!this.bossRig || this.bossRig.kind !== boss.kind) {
-      if (this.bossRig) this.scene.remove(this.bossRig.root);
+      if (this.bossRig) retire(this.bossRig.root);
       const built = buildBossRig(boss.kind);
       this.scene.add(built.root);
       this.bossRig = { kind: boss.kind, ...built };
@@ -604,6 +660,12 @@ export class BattleRenderer {
     this.resizeObserver.disconnect();
     this.fortress?.geometry.dispose();
     this.fortress?.material.dispose();
+    this.bulletPool.dispose();
+    retire(this.bulletPool);
+    for (const vis of this.barrelVisuals.values()) retire(vis.group);
+    for (const vis of this.gateVisuals.values()) retire(vis.group);
+    for (const mesh of this.dividerVisuals.values()) retire(mesh);
+    if (this.bossRig) retire(this.bossRig.root);
     this.attacks.dispose();
     this.legion.dispose();
     this.squad.dispose();

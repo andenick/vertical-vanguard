@@ -8,18 +8,17 @@ import { ModelParts } from './geometry';
 const steel = 0x60748c;
 const dark = 0x202739;
 const brass = 0xffbd4c;
-const armor = [0x2576ff, 0xc4e3ff, 0xffc03a].map(c => new THREE.Color(c));
+const armor = [0x268aff, 0xc4e3ff, 0xffc03a].map(c => new THREE.Color(c));
 
 function buildArmor() {
   const parts = new ModelParts();
   parts.box(0.34, 0.38, 0.26, 0xffffff, 0, 0.47, 0);
   parts.box(0.36, 0.08, 0.29, 0x708099, 0, 0.34, 0);
   for (const side of [-1, 1]) {
-    parts.box(0.13, 0.26, 0.19, 0x8192ad, side * 0.1, 0.15, side * 0.05);
     parts.box(0.13, 0.14, 0.34, 0xb8cbe4, side * 0.2, 0.5, -0.1);
-    parts.add(new THREE.DodecahedronGeometry(0.125), 0xffffff, side * 0.2, 0.61, 0);
+    parts.add(new THREE.IcosahedronGeometry(0.137), 0xffffff, side * 0.2, 0.61, 0);
   }
-  parts.add(new THREE.SphereGeometry(0.212, 12, 6, 0, Math.PI * 2, 0, 1.92), 0xffffff, 0, 0.82, 0);
+  parts.add(new THREE.SphereGeometry(0.224, 10, 5, 0, Math.PI * 2, 0, 1.92), 0xffffff, 0, 0.82, 0);
   parts.add(new THREE.CylinderGeometry(0.205, 0.24, 0.08, 12), 0xdbeaff, 0, 0.765, 0);
   return parts.build();
 }
@@ -27,7 +26,13 @@ function buildArmor() {
 function buildTrim() {
   const parts = new ModelParts();
   parts.box(0.26, 0.17, 0.23, dark, 0, 0.68, 0);
-  parts.box(0.06, 0.05, 0.26, brass, 0, 1.025, 0);
+  // Polished ridge with chevrons and side clasps, visible from above.
+  parts.box(0.06, 0.065, 0.29, brass, 0, 1.015, 0);
+  for (const side of [-1,1]) {
+    parts.box(.072,.06,.18,brass,side*.249,.708,.022);
+    parts.add(new THREE.BoxGeometry(.132,.044,.055).rotateZ(.46 * side),
+      0xf9f2c5, .055 * side, .84, .204);
+  }
   parts.box(0.19, 0.23, 0.09, dark, 0, 0.51, 0.15);
   parts.box(0.16, 0.05, 0.1, brass, 0, 0.55, 0.16);
   return parts.build();
@@ -125,6 +130,13 @@ export class SquadModels {
     vertexColors: true, roughness: 0.38, metalness: 0.18,
   }), MAX_RENDERED_SOLDIERS);
   private trim = new THREE.InstancedMesh(buildTrim(), new THREE.MeshStandardMaterial({ vertexColors: true }), MAX_RENDERED_SOLDIERS);
+  private boots = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(.14,.32,.2).translate(0,-.14,0),
+    new THREE.MeshStandardMaterial({ color: 0x26364e }), MAX_RENDERED_SOLDIERS*2,
+  );
+  private slots: ReturnType<typeof computeFormationOffsets> = [];
+  private lastWidth = -1;
+  private lastCount = -1;
   private weapons = ([1, 2, 3, 4, 5, 6] as const).map(buildWeapon);
   private flash = buildFlashes();
   private dummy = new THREE.Object3D();
@@ -132,7 +144,7 @@ export class SquadModels {
 
   constructor() {
     this.body.castShadow = true;
-    this.group.add(this.body, this.trim, this.flash, ...this.weapons.map(w => w.mesh));
+    this.group.add(this.body, this.trim, this.boots, this.flash, ...this.weapons.map(w => w.mesh));
     // Formation moves across the whole road, including after an empty frame.
     for (const mesh of this.group.children) mesh.frustumCulled = false;
   }
@@ -143,39 +155,60 @@ export class SquadModels {
 
   update(sim: GameSim, z: number, dt: number, camera: THREE.Camera, title: boolean) {
     if (title) this.shotAge = Infinity;
-    const slots = computeFormationOffsets(sim.soldiers, title ? 2.85 : sim.squadWidth);
+    const formationWidth = title ? Math.max(2.85, sim.squadWidth) : sim.squadWidth;
+    if (this.lastCount !== sim.soldiers || this.lastWidth !== formationWidth) {
+      this.slots = computeFormationOffsets(sim.soldiers, formationWidth);
+      this.lastWidth = formationWidth;
+      this.lastCount = sim.soldiers;
+    }
+    const slots = this.slots;
     // Fit helmets and shoulder plates into tightly packed rows without changing hitboxes.
     const spacing = slots.length > 1 ? slots[1].ox - slots[0].ox : 1;
-    const scaleX = THREE.MathUtils.clamp(spacing / 0.54, 0.64, 1);
+    const scaleX = THREE.MathUtils.clamp(spacing / 0.63, 0.49, 1);
+    const scaleY = 0.46 + 0.54 * scaleX;
+    const strideTime = title ? performance.now() * .005 : sim.time * 15;
+    this.boots.count = 0;
+    // Front ranks flash as a single firing line, then successive rows follow.
+    // This keeps the formation readable during sustained minigun bursts.
+    const frontZ = slots[0]?.oz || 0;
     const tier = sim.weaponTier;
     const weapon = this.weapons[tier - 1];
     for (const w of this.weapons) w.mesh.visible = w === weapon;
     const kick = Math.max(0, 1 - this.shotAge / 0.14) ** 2;
-    const light = Math.max(0, 1 - this.shotAge / 0.075);
     const pitch = (tier === 6 ? 0.35 : 0.055) + kick * 0.15;
     const tipY = Math.sin(pitch) * weapon.muzzle;
     const tipZ = Math.cos(pitch) * weapon.muzzle;
     const spin = tier === 4 ? sim.time * 19 : 0;
     const d = this.dummy;
     this.body.count = this.trim.count = weapon.mesh.count = slots.length;
-    this.flash.count = light ? slots.length : 0;
+    this.flash.count = 0;
     this.flash.material.color.setHex(WEAPON_SPECS[tier].accentHex);
-    this.flash.material.opacity = light;
+    this.flash.material.opacity = .91;
 
     for (let i = 0; i < slots.length; i++) {
       const slot = slots[i];
       const x = sim.playerX + slot.ox;
-      const y = Math.abs(Math.sin(sim.time * 11 + i * 0.9)) * (title ? 0.03 : 0.07);
+      const stride = Math.sin(strideTime + i * 0.36 + slot.oz);
+      const y = Math.abs(stride) * (title ? 0.025 : 0.054);
+      const age = this.shotAge - (slot.oz - frontZ)*.025;
+      const light = age < 0 ? 0 : Math.max(0, 1 - age/.062);
       const bz = z + slot.oz;
       d.position.set(x, y, bz);
       d.rotation.set(kick * 0.07, 0, 0);
-      d.scale.set(scaleX, 1, 1);
+      d.scale.set(scaleX, scaleY, scaleY);
       d.updateMatrix();
       this.body.setMatrixAt(i, d.matrix);
       this.body.setColorAt(i, armor[slot.tier]);
       this.trim.setMatrixAt(i, d.matrix);
 
-      d.position.set(x + 0.185 * scaleX, y + 0.56, bz - 0.17 + kick * 0.14);
+      for (let side=-1; side<=1; side+=2) {
+        d.position.set(x + side*.098*scaleX, y + .31*scaleY, bz);
+        d.rotation.set(side*stride*.53,0,0);
+        d.updateMatrix();
+        this.boots.setMatrixAt(this.boots.count++, d.matrix);
+      }
+
+      d.position.set(x + 0.185 * scaleX, y + 0.56*scaleY, bz - 0.17 + kick * 0.14);
       d.scale.set(scaleX, scaleX, 1);
       d.rotation.set(pitch, 0, spin);
       d.updateMatrix();
@@ -184,21 +217,22 @@ export class SquadModels {
         d.position.y += tipY;
         d.position.z -= tipZ;
         d.quaternion.copy(camera.quaternion);
-        d.scale.setScalar(light * 0.68);
+        d.scale.setScalar(light * (slot.oz === frontZ ? .88 : .34));
         d.updateMatrix();
-        this.flash.setMatrixAt(i, d.matrix);
+        this.flash.setMatrixAt(this.flash.count++, d.matrix);
       }
     }
     this.body.instanceMatrix.needsUpdate = this.trim.instanceMatrix.needsUpdate = true;
     if (this.body.instanceColor) this.body.instanceColor.needsUpdate = true;
     weapon.mesh.instanceMatrix.needsUpdate = true;
-    if (light) this.flash.instanceMatrix.needsUpdate = true;
+    this.boots.instanceMatrix.needsUpdate = true;
+    if (this.flash.count) this.flash.instanceMatrix.needsUpdate = true;
     this.shotAge += dt;
   }
 
   dispose() {
     this.flash.material.map?.dispose();
-    for (const mesh of [this.body, this.trim, this.flash, ...this.weapons.map(w => w.mesh)]) {
+    for (const mesh of [this.body, this.trim, this.boots, this.flash, ...this.weapons.map(w => w.mesh)]) {
       mesh.dispose();
       mesh.geometry.dispose();
       mesh.material.dispose();

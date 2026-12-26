@@ -1,3 +1,4 @@
+import { PortableRenderer } from './render/portable';
 import {atRank} from './sim/difficulty';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SoundEngine } from './audio/soundEngine';
@@ -20,13 +21,22 @@ type ScreenMode = 'title' | 'playing';
 export function App() {
   const viewportRef = useRef<HTMLDivElement>(null);
   const simRef = useRef<GameSim>(new GameSim());
-  const rendererRef = useRef<BattleRenderer | null>(null);
+  const rendererRef = useRef<BattleRenderer | PortableRenderer | null>(null);
   const soundRef = useRef<SoundEngine>(new SoundEngine());
   const inputRef = useRef<InputController | null>(null);
 
-  const [armory, setArmory] = useState<ArmoryState>(() => loadArmoryState());
+  const [armory, setArmory] = useState<ArmoryState>(() => loadArmoryState(window.matchMedia('(pointer: coarse)').matches ? 'direct' : 'drag'));
   const [screen, setScreen] = useState<ScreenMode>('title');
   const [paused, setPaused] = useState(false);
+  const [blitz, setBlitz] = useState(() => {
+    try { return localStorage.getItem('vanguard-pace') !== 'classic'; }
+    catch { return true; }
+  });
+  const toggleBlitz = () => {
+    setBlitz(!blitz);
+    try { localStorage.setItem('vanguard-pace', blitz ? 'classic' : 'blitz'); }
+    catch { /* Play without persistence when storage is unavailable. */ }
+  };
   const [rank,setRank]=useState(0);
   const [pureMode, setPureMode] = useState(false);
   const [stagesOpen, setStagesOpen] = useState(false);
@@ -56,23 +66,24 @@ export function App() {
     const sim = simRef.current;
     const demoStage = getStageById(1);
     sim.startCampaignStage(demoStage, armoryRef.current, true);
-    sim.soldiers = 8;
-    sim.weaponTier = 3;
+    sim.soldiers = 44;
+    sim.squadWidth = 3.1;
+    sim.weaponTier = 4;
     sim.status = 'idle';
     // Fast-forward slightly by spawning opening barrels and a red pack in view
     sim.barrels = [
-      { id: 101, x: -2.4, z: -5.5, radius: 0.92, hp: 6, maxHp: 6, reward: { kind: 'weapon', tier: 4 }, consumed: false, hitFlash: 0, rollAngle: 0 },
-      { id: 102, x: 2.5, z: -5.5, radius: 0.92, hp: 16, maxHp: 16, reward: { kind: 'soldiers', amount: 8 }, consumed: false, hitFlash: 0, rollAngle: 0 },
+      { id: 101, x: -2.4, z: -4.65, radius: 0.92, hp: 6, maxHp: 6, reward: { kind: 'weapon', tier: 4 }, consumed: false, hitFlash: 0, rollAngle: 0 },
+      { id: 102, x: 2.5, z: -4.65, radius: 0.92, hp: 16, maxHp: 16, reward: { kind: 'soldiers', amount: 8 }, consumed: false, hitFlash: 0, rollAngle: 0 },
     ];
     sim.gates = [
-      { id: 201, x: -2.4, baseX: -2.4, z: -12.6, width: 4.0, op: 'add', value: -12, shootable: true, slideAmp: 0, slideFreq: 1, slidePhase: 0, consumed: false, hitFlash: 0, label: '-12' },
-      { id: 202, x: 2.4, baseX: 2.4, z: -12.6, width: 4.0, op: 'mul', value: 2, shootable: false, slideAmp: 0, slideFreq: 1, slidePhase: 0, consumed: false, hitFlash: 0, label: '×2' },
+      { id: 201, x: -2.4, baseX: -2.4, z: -16, width: 4.0, op: 'add', value: -12, shootable: true, slideAmp: 0, slideFreq: 1, slidePhase: 0, consumed: false, hitFlash: 0, label: '-12' },
+      { id: 202, x: 2.4, baseX: 2.4, z: -16, width: 4.0, op: 'mul', value: 2, shootable: false, slideAmp: 0, slideFreq: 1, slidePhase: 0, consumed: false, hitFlash: 0, label: '×2' },
     ];
-    sim.enemies = Array.from({ length: 12 }).map((_, i) => ({
+    sim.enemies = Array.from({ length: 84 }).map((_, i) => ({
       id: 300 + i,
-      kind: i < 2 ? 'shield' : 'raider',
-      x: -2.6 + (i % 4) * 1.65,
-      z: -7.7 - Math.floor(i / 4) * 1.32,
+      kind: i < 12 ? 'shield' : i % 7 === 0 ? 'pikeman' : 'raider',
+      x: -4.07 + (i % 12) * .74,
+      z: -7.2 - Math.floor(i / 12) * 1.15,
       radius: 0.45,
       hp: 8,
       maxHp: 8,
@@ -92,9 +103,10 @@ export function App() {
     const el = viewportRef.current;
     if (!el) return;
 
-    const renderer = new BattleRenderer(el, (c) => {
+    const glCanvas = document.createElement('canvas');
+    const renderer = glCanvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' }) ? new BattleRenderer(el, (c) => {
       setCallouts((prev) => [...prev.slice(-8), c]);
-    });
+    }, glCanvas) : new PortableRenderer(el);
     rendererRef.current = renderer;
 
     const input = new InputController(
@@ -212,26 +224,26 @@ export function App() {
     soundRef.current.unlock();
     const stage = atRank(getStageById(stageId),rank);
     savedResultKeyRef.current = '';
-    simRef.current.startCampaignStage(stage, armoryRef.current, pureRef.current);
+    simRef.current.startCampaignStage(stage, armoryRef.current, pureRef.current, blitz);
     setStagesOpen(false);
     setArmoryOpen(false);
     setPaused(false);
     setScreen('playing');
     setCallouts([]);
     setSnap(simRef.current.getSnapshot());
-  }, [rank]);
+  }, [rank, blitz]);
 
   const startEndless = useCallback(() => {
     soundRef.current.unlock();
     savedResultKeyRef.current = '';
-    simRef.current.startEndless(armoryRef.current);
+    simRef.current.startEndless(armoryRef.current, blitz);
     setStagesOpen(false);
     setArmoryOpen(false);
     setPaused(false);
     setScreen('playing');
     setCallouts([]);
     setSnap(simRef.current.getSnapshot());
-  }, []);
+  }, [blitz]);
 
   const goTitle = useCallback(() => {
     setPaused(false);
@@ -281,6 +293,8 @@ export function App() {
 
         {screen === 'title' && (
           <TitleScreen
+            blitz={blitz}
+            onToggleBlitz={toggleBlitz}
             armory={armory}
             nextStageId={nextStageId}
             totalStars={totalStars}
@@ -296,6 +310,7 @@ export function App() {
 
         {screen === 'playing' && (
           <HUD
+            blitz={simRef.current.blitz}
             snap={snap}
             muted={armory.muted}
             onToggleMute={() => setArmory((p) => ({ ...p, muted: !p.muted }))}
@@ -324,6 +339,8 @@ export function App() {
       </div>
 
       <StageSelectModal
+        blitz={blitz}
+        onToggleBlitz={toggleBlitz}
         open={stagesOpen}
         armory={armory}
         rank={rank}

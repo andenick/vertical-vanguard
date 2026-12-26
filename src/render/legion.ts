@@ -29,7 +29,7 @@ function equipment(gear:Gear) {
     }
     if(gear==='blade'){
       p.box(.26,.065,.1,bronze,.34,.72,.13);
-      p.add(new THREE.CylinderGeometry(.01,.088,.6,4),silver,.34,1.05,.13);
+      p.add(new THREE.CylinderGeometry(.01,.095,.56,4).rotateX(.32),silver,.34,1.03,.22);
     }
     if(gear==='staff'){
       p.add(new THREE.TorusGeometry(.15,.045,6,12),bronze,.34,1.41,.13);
@@ -44,19 +44,22 @@ function body() {
   p.add(new THREE.CylinderGeometry(.249,.185,.46,8).scale(1,1,.81),0xffffff,0,.55,0);
   p.add(new THREE.CylinderGeometry(.19,.26,.18,8),0xd7ced4,0,.29,0);
   for(const side of [-1,1]){
-    p.add(new THREE.DodecahedronGeometry(.166),0xfff6e8,.23*side,.685,0);
+    p.add(new THREE.IcosahedronGeometry(.166),0xfff6e8,.23*side,.685,0);
     p.box(.145,.27,.15,0xc1bec6,.28*side,.53,.078);
   }
-  p.add(new THREE.SphereGeometry(.214,10,6,0,2*Math.PI,0,1.69),0xffffff,0,.94,0);
+  p.add(new THREE.SphereGeometry(.238,8,4,0,2*Math.PI,0,1.69),0xffffff,0,.94,0);
   return p.build();
 }
 function helmet() {
   const p=new ModelParts();
   p.add(new THREE.CylinderGeometry(.177,.172,.245,9),iron,0,.855,0);
   p.add(new THREE.CylinderGeometry(.235,.23,.056,10),bronze,0,.949,0);
-  p.box(.27,.071,.11,0x21191b,0,.86,.115);
+  p.box(.27,.071,.11,0x160d12,0,.86,.145);
   p.box(.05,.17,.085,silver,0,.867,.184);
-  p.box(.063,.125,.25,bronze,0,1.122,-.025);
+  p.box(.245,.032,.04,0xffc047,0,.862,.197);
+  p.box(.073,.13,.32,bronze,0,1.137,-.025);
+  p.box(.11,.07,.16,bronze,-.21,.79,0);
+  p.box(.11,.07,.16,bronze,.21,.79,0);
   p.add(new THREE.CylinderGeometry(.219,.23,.094,8),iron,0,.367,0);
   p.box(.13,.09,.09,bronze,0,.376,.19);
   return p.build();
@@ -74,6 +77,13 @@ function pool(geometry:THREE.BufferGeometry,limit=220){
 
 export class Legion {
   readonly group=new THREE.Group();
+  // Keep one instance per visible combatant. One inexpensive ellipse under each
+  // body grounds the formation without a second pass for hundreds of helmets.
+  private feet = new THREE.InstancedMesh(
+    new THREE.CircleGeometry(.46, 9).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({color:0x241022, opacity:.33, transparent:true, depthWrite:false}), 220,
+  );
+  private candidates: EnemyEntity[] = [];
   private body=pool(body());
   private helmet=pool(helmet());
   private legs=pool(new THREE.BoxGeometry(.15,.34,.19).translate(0,-.14,0),440);
@@ -82,33 +92,62 @@ export class Legion {
   private hp=new THREE.InstancedMesh(new THREE.PlaneGeometry(.72,.09),new THREE.MeshBasicMaterial({color:0xef3732}),220);
   private temp=new THREE.Object3D();
   private tint=new THREE.Color();
-  private pools=[this.body,this.helmet,this.legs,...this.weapons.values(),this.aura,this.hp];
+  private pools=[this.feet,this.body,this.helmet,this.legs,...this.weapons.values(),this.aura,this.hp];
   constructor(){
-    this.body.castShadow=this.helmet.castShadow=true;
+    this.feet.renderOrder = -2;
+    this.body.material.emissive.setHex(0x160509);
     this.legs.material.color.setHex(0x352a2a);
-    for(const mesh of this.pools)mesh.frustumCulled=false;
+    for(const mesh of this.pools) {
+      mesh.frustumCulled=false;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    }
     this.group.add(...this.pools);
   }
 
-  update(enemies:readonly EnemyEntity[]){
+  update(enemies:readonly EnemyEntity[], idlePhase = 0){
     for(const mesh of this.pools)mesh.count=0;
     const d=this.temp;
-    for(const e of enemies){
-      if(this.body.count>=220)break;
-      const unit=profile(e.kind), s=unit.size;
-      const stride=Math.sin(e.wobblePhase);
-      const y=.05*Math.abs(stride);
-      d.position.set(e.x,y,e.z);
-      d.rotation.set(.04,0,stride*.055);
-      d.scale.setScalar(s);
+    // Reinforcements can arrive before an earlier pack. In overflow keep
+    // those nearest the player, without touching simulation order.
+    const visible=this.candidates;
+    visible.length=0;
+    for(const e of enemies) {
+      if(!e.dead && e.z>=-40 && e.z<7.2)visible.push(e);
+    }
+    if(visible.length>this.body.instanceMatrix.count) {
+      visible.sort((a,b)=>b.z-a.z);
+      visible.length=this.body.instanceMatrix.count;
+    }
+    // Leave room between shoulders in packed formations. Use one world
+    // scale for each soldier so changes in crowd size never cause popping.
+    for(const e of visible){
+      const unit=profile(e.kind), s=.725*unit.size;
+      const stride=Math.sin(e.wobblePhase + idlePhase);
+      const y=.045*Math.abs(stride);
+      d.position.set(e.x+.045,.022,e.z+.018);
+      d.rotation.set(0,0,0);
+      d.scale.set(s,1,.69*s);
       d.updateMatrix();
-      this.body.setColorAt(this.body.count,this.tint.setHex(e.hitFlash>.25?0xffffff:unit.color));
+      this.feet.setMatrixAt(this.feet.count++,d.matrix);
+      d.position.set(e.x,y,e.z);
+      d.rotation.set(.08,0,stride*.055);
+      d.scale.set(s,s*1.1,s);
+      d.updateMatrix();
+      this.body.setColorAt(this.body.count,this.tint.setHex(e.hitFlash>.25?0xffffff:unit.color).multiplyScalar(1.4));
       this.body.setMatrixAt(this.body.count++,d.matrix);
       this.helmet.setMatrixAt(this.helmet.count++,d.matrix);
       const weapon=this.weapons.get(unit.gear)!;
-      if(e.kind!=='neutral' && weapon.count<weapon.instanceMatrix.count)weapon.setMatrixAt(weapon.count++,d.matrix);
-      for(const side of [-1,1]){
-        d.position.set(e.x+side*.119*s,.307*s+y,e.z);
+      if(e.kind!=='neutral' && weapon.count<weapon.instanceMatrix.count) {
+        // Pump swords and pikes with each stride while shields stay braced.
+        if (unit.gear==='blade' || unit.gear==='spear') {
+          d.rotation.x += .17*stride;
+          d.position.z -= .09*s*stride;
+          d.updateMatrix();
+        }
+        weapon.setMatrixAt(weapon.count++,d.matrix);
+      }
+      for(let side=-1; side<=1; side+=2){
+        d.position.set(e.x+side*.119*s,.33*s+y,e.z);
         d.rotation.set(side*stride*.55,0,0);
         d.updateMatrix();
         this.legs.setMatrixAt(this.legs.count++,d.matrix);
@@ -121,8 +160,8 @@ export class Legion {
         this.aura.setColorAt(this.aura.count,this.tint.setHex(aura));
         this.aura.setMatrixAt(this.aura.count++,d.matrix);
       }
-      if(e.kind!=='neutral' && (e.hp<e.maxHp || unit.gear==='shield'||unit.shot)){
-        d.position.set(e.x,1.49*s,e.z);
+      if(e.kind!=='neutral' && (e.hp<e.maxHp || (unit.shot && e.z>-18))){
+        d.position.set(e.x,1.65*s,e.z);
         d.rotation.set(-.65,0,0);
         d.scale.set(Math.max(.08,e.hp/e.maxHp)*s,1,1);
         d.updateMatrix();
@@ -130,6 +169,7 @@ export class Legion {
       }
     }
     for(const mesh of this.pools){
+      if(!mesh.count)continue;
       mesh.instanceMatrix.needsUpdate=true;
       if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
     }

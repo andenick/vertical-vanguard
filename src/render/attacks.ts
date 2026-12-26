@@ -10,6 +10,41 @@ function floorMark(geometry: THREE.BufferGeometry, color: number, opacity: numbe
   return mark;
 }
 
+function artilleryWarning() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 80;
+  const ctx = canvas.getContext('2d')!;
+  ctx.beginPath();
+  ctx.moveTo(16, 5);
+  ctx.lineTo(240, 5);
+  ctx.lineTo(254, 34);
+  ctx.lineTo(240, 63);
+  ctx.lineTo(144, 63);
+  ctx.lineTo(128, 78);
+  ctx.lineTo(112, 63);
+  ctx.lineTo(16, 63);
+  ctx.lineTo(2, 34);
+  ctx.closePath();
+  ctx.fillStyle = '#bd2017';
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#ffda70';
+  ctx.stroke();
+  ctx.font = '900 46px system-ui';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#fff';
+  ctx.fillText('DODGE', 128, 50);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: texture, depthTest: false, depthWrite: false, toneMapped: false,
+  }));
+  sign.renderOrder = 24;
+  sign.scale.set(2.35, .74, 1);
+  return sign;
+}
+
 function buildMortar() {
   const ring = floorMark(new THREE.RingGeometry(0.85, 1, 32), 0xff2f2f, 0.88);
   const fill = floorMark(new THREE.CircleGeometry(1, 32), 0xff451f, 0.35);
@@ -55,6 +90,12 @@ export class AttackModels {
   readonly group = new THREE.Group();
   private mortars: ReturnType<typeof buildMortar>[] = [];
   private attacks: ReturnType<typeof buildBossAttack>[] = [];
+  private warning = artilleryWarning();
+
+  constructor() {
+    this.group.add(this.warning);
+  }
+
   private launchX = 0;
   private launchZ = 0;
 
@@ -63,7 +104,8 @@ export class AttackModels {
     this.launchZ = z;
   }
 
-  update(hazards: readonly HazardEntity[], boss: BossState | null) {
+  update(hazards: readonly HazardEntity[], boss: BossState | null, playerX: number, shield: boolean) {
+    this.warning.visible = false;
     // Reuse meshes up to peak simultaneous telegraphs, including their floor marks.
     while (this.mortars.length < hazards.length) {
       const m = buildMortar();
@@ -76,9 +118,18 @@ export class AttackModels {
       m.group.visible = !!h && !h.exploded;
       if (!m.group.visible) continue;
       const t = Math.min(1, h.elapsed / h.telegraphDuration);
+      const heavy = h.source === 'artillery';
+      if (heavy && !shield && Math.abs(h.x - playerX) <= h.radius + .45) {
+        this.warning.visible = true;
+        this.warning.position.set(h.x, 1.95, h.z - 2.05);
+      }
+      m.ring.material.depthTest = !heavy;
+      m.ring.renderOrder = heavy ? 12 : 0;
+      m.ring.material.color.setHex(heavy ? 0xff3011 : 0xff2f2f);
+      m.ring.material.toneMapped = !heavy;
       m.ring.position.set(h.x, 0.06, h.z);
       m.fill.position.set(h.x, 0.07, h.z);
-      m.ring.scale.setScalar(h.radius);
+      m.ring.scale.setScalar(h.radius + (heavy ? .45 : 0));
       m.fill.scale.setScalar(h.radius * Math.max(0.1, t));
       arc(m.shell.position, h.launchX, 1, h.launchZ, h, t, 5);
       m.shell.rotation.x = t * 9;
@@ -123,6 +174,8 @@ export class AttackModels {
   }
 
   dispose() {
+    this.warning.material.map?.dispose();
+    this.warning.material.dispose();
     this.group.traverse(obj => {
       if (obj instanceof THREE.Mesh) {
         obj.geometry.dispose();

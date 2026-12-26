@@ -1,83 +1,71 @@
 import * as THREE from 'three';
 import { ModelParts } from './geometry';
-import type { BarrelReward, BossKind, WeaponTier } from '../sim/types';
+import type { BarrelReward, BossKind } from '../sim/types';
 
 export function buildRewardIconMesh(reward: BarrelReward): THREE.Group {
   const group = new THREE.Group();
 
+  // Each collectible rotates as one rigid mesh above the barrel. Keep colors
+  // in the geometry so even the six-barrel minigun costs a single draw call.
+  const parts = new ModelParts();
+  const navy = 0x17203b, steel = 0xb2d3e4, brass = 0xffb928, ivory = 0xffedaa;
   if (reward.kind === 'soldiers') {
-    const blue = new THREE.MeshStandardMaterial({ color: 0x2272f5, roughness: 0.35, metalness: 0.25 });
-    const skin = new THREE.MeshStandardMaterial({ color: 0xf1c79a, roughness: 0.65 });
-    const steel = new THREE.MeshStandardMaterial({ color: 0xd0d9e4, roughness: 0.3, metalness: 0.7 });
     const count = reward.amount >= 6 ? 2 : 1;
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.38, 0.22), blue);
-      body.position.y = 0.2;
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), skin);
-      head.position.y = 0.5;
-      const helm = new THREE.Mesh(new THREE.SphereGeometry(0.155, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), steel);
-      helm.position.y = 0.52;
-      m.add(body, head, helm);
-      if (count === 2) m.position.x = i === 0 ? -0.22 : 0.22;
-      group.add(m);
+      const x = count === 1 ? 0 : (i - .5) * .53;
+      parts.add(new THREE.CylinderGeometry(.26, .2, .42, 8), 0x1662ed, x, .25, 0);
+      parts.add(new THREE.CylinderGeometry(.22, .22, .095, 8), navy, x, .16, 0);
+      parts.add(new THREE.SphereGeometry(.186, 10, 7), 0xffc99f, x, .58, 0);
+      parts.add(new THREE.SphereGeometry(.24, 10, 5, 0, Math.PI * 2, Math.PI / 2), 0x339aff, x, .62, 0);
+      parts.add(new THREE.CylinderGeometry(.25, .25, .06, 10), steel, x, .63, 0);
+      parts.box(.105, .11, .23, brass, x, .87, 0);
     }
   } else if (reward.kind === 'weapon') {
-    const metal = new THREE.MeshStandardMaterial({ color: 0x3b444f, roughness: 0.3, metalness: 0.85 });
-    const gold = new THREE.MeshStandardMaterial({ color: 0xf4c542, roughness: 0.28, metalness: 0.8 });
-    const cyan = new THREE.MeshStandardMaterial({ color: 0x33e0ff, emissive: 0x1aa8d6, emissiveIntensity: 0.9 });
-    const t: WeaponTier = reward.tier;
-    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.45), t >= 5 ? metal : new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.7 }));
-    stock.position.set(0, 0.26, 0.2);
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(t === 4 ? 0.28 : 0.18, t === 6 ? 0.3 : 0.2, 0.65),
-      t === 4 || t === 6 ? gold : metal,
-    );
-    body.position.set(0, 0.32, -0.05);
-    const barrelLen = t === 3 ? 0.48 : t === 5 ? 0.95 : 0.72;
-    const barrelRad = t === 6 ? 0.14 : t === 4 ? 0.11 : 0.06;
-    const barrel = new THREE.Mesh(
-      new THREE.CylinderGeometry(barrelRad, barrelRad, barrelLen, 8),
-      t === 5 ? cyan : metal,
-    );
-    barrel.rotation.x = Math.PI * 0.5;
-    barrel.position.set(0, 0.33, -0.5);
-    group.add(stock, body, barrel);
-    group.rotation.y = 0.55;
+    const tier = reward.tier;
+    const barrel = (radius: number, length: number, color: number, y: number, z: number, x = 0) =>
+      parts.add(new THREE.CylinderGeometry(radius, radius, length, 8).rotateX(Math.PI / 2), color, x, y, z);
+    parts.box(.24, .32, .54, tier >= 4 ? navy : 0x924629, 0, .31, .61);
+    parts.box(.28, .36, .09, brass, 0, .31, .86);
+    parts.box(.35, .38, .6, tier >= 4 ? brass : steel, 0, .4, .1);
+    parts.box(.19, .25, .18, navy, 0, .15, .13);
+    if (tier === 4) {
+      for (let i = 0; i < 6; i++) {
+        const angle = i * Math.PI / 3;
+        barrel(.067, .84, steel, .42 + Math.sin(angle) * .16, -.56, Math.cos(angle) * .16);
+      }
+      barrel(.25, .1, navy, .42, -.81);
+      barrel(.25, .1, brass, .42, -.36);
+    } else {
+      const radius = tier === 6 ? .235 : tier === 3 ? .16 : .108;
+      barrel(radius, .75, tier === 5 ? 0x26f3ff : navy, .42, -.48);
+      barrel(radius * 1.28, .13, brass, .42, -.78);
+      barrel(radius * 1.22, .11, steel, .42, -.3);
+      if (tier === 5) parts.box(.16, .13, .38, 0x26f3ff, 0, .62, .06);
+      if (tier === 2) barrel(.102, .42, navy, .68, .11);
+    }
+    group.rotation.y = 1.02;
   } else if (reward.kind === 'fireRate') {
-    const gold = new THREE.MeshStandardMaterial({
-      color: 0xffcc29,
-      emissive: 0xd98a00,
-      emissiveIntensity: 0.55,
-      roughness: 0.25,
-      metalness: 0.65,
-    });
-    for (let i = 0; i < 2; i++) {
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.36, 4), gold);
-      cone.position.y = 0.22 + i * 0.24;
-      cone.rotation.y = Math.PI * 0.25;
-      group.add(cone);
+    for (const y of [.28, .68]) {
+      for (const side of [-1, 1]) {
+        parts.add(new THREE.BoxGeometry(.6, .2, .23).rotateZ(-side * .63), brass, side * .2, y, 0);
+      }
     }
   } else if (reward.kind === 'explosive') {
-    const flame = new THREE.MeshStandardMaterial({
-      color: 0xff7722,
-      emissive: 0xff3b00,
-      emissiveIntensity: 1.0,
-      roughness: 0.2,
-    });
-    const core = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.58, 7), flame);
-    core.position.y = 0.32;
-    group.add(core);
+    parts.add(new THREE.SphereGeometry(.39, 12, 8), navy, 0, .4, 0);
+    parts.add(new THREE.CylinderGeometry(.13, .15, .16, 8), brass, 0, .8, 0);
+    parts.add(new THREE.CylinderGeometry(.046, .046, .33, 6).rotateZ(-.65), ivory, .085, .97, 0);
+    parts.add(new THREE.OctahedronGeometry(.175).scale(1, 1.35, 1), 0xff5709, .19, 1.14, 0);
+    parts.add(new THREE.CylinderGeometry(.4, .4, .125, 12), 0xee2924, 0, .4, 0);
   } else {
-    // Hero Champion golden helm
-    const gold = new THREE.MeshStandardMaterial({ color: 0xffd046, roughness: 0.2, metalness: 0.85 });
-    const crest = new THREE.MeshStandardMaterial({ color: 0xd62424, roughness: 0.5 });
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), gold);
-    dome.position.y = 0.32;
-    const plume = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.28, 0.48), crest);
-    plume.position.y = 0.56;
-    group.add(dome, plume);
+    parts.add(new THREE.SphereGeometry(.39, 12, 8), brass, 0, .41, 0);
+    parts.add(new THREE.CylinderGeometry(.4, .4, .11, 12), navy, 0, .4, 0);
+    parts.box(.1, .32, .09, ivory, 0, .31, .38);
+    parts.add(new THREE.TorusGeometry(.34, .12, 6, 10, Math.PI).rotateY(1.57), 0xe02432, 0, .67, 0);
   }
+  const mesh = new THREE.Mesh(parts.build(), new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: .4, metalness: .24,
+  }));
+  group.add(mesh);
 
   return group;
 }
@@ -150,7 +138,9 @@ export function buildBossRig(kind: BossKind): {
     weaponMat = new THREE.MeshStandardMaterial({ color: 0x454e5e, roughness: 0.25, metalness: 0.85 });
   }
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.1, 1.3), bodyMat);
+  const torso = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.24, .87, 2.1, 8).scale(1, 1, .69), bodyMat,
+  );
   torso.position.y = 2.05;
   torso.castShadow = true;
 
@@ -166,7 +156,7 @@ export function buildBossRig(kind: BossKind): {
   const pauldronR = pauldronL.clone();
   pauldronR.position.x = 1.25;
 
-  const head = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.0, 0.98), bodyMat);
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(.64, .5, 1, 8).scale(1, 1, .94), bodyMat);
   head.position.set(0, 3.55, 0.12);
   head.castShadow = true;
 
@@ -184,6 +174,46 @@ export function buildBossRig(kind: BossKind): {
   const eyeR = eyeL.clone();
   eyeR.position.x = 0.24;
 
+  // Bake the pauldrons, face guard and cuirass into one rigid armor layer.
+  const armor = new ModelParts();
+  const demon = kind === 'inferno_demon';
+  const siege = kind === 'siege_colossus';
+  const orc = kind === 'orc_warlord';
+  const trim = demon ? 0xf24d19 : orc ? 0xb7c3c8 : 0xffbc36;
+  const core = siege ? 0x68efff : demon ? 0xffbc2e : orc ? 0xa72c1d : 0xec3221;
+  const iron = 0x29283b;
+  armor.add(new THREE.CylinderGeometry(1, 1, .25, 8).scale(1, 1, .74), iron, 0, 1.28, 0);
+  armor.box(.51, .29, .14, trim, 0, 1.29, .72);
+  armor.add(new THREE.OctahedronGeometry(.42).scale(1, 1.16, .69), trim, 0, 2.55, .79);
+  armor.add(new THREE.OctahedronGeometry(.26), core, 0, 2.55, .95);
+  for (const side of [-1, 1]) {
+    const x = side * 1.25;
+    armor.add(new THREE.CylinderGeometry(.67, .65, .19, 10), trim, x, 2.92, 0);
+    armor.add(new THREE.BoxGeometry(1.1, .2, .17).rotateZ(side * .45), iron, side * .54, 2.73, .68);
+    armor.add(new THREE.BoxGeometry(.52, .13, .22).rotateZ(side * .26), trim, side * .26, 3.77, .57);
+    armor.box(.84, .27, 1.12, iron, side * .55, .16, .12);
+    armor.box(.72, .12, .16, trim, side * .55, .68, .39);
+    if (orc || demon) {
+      armor.add(new THREE.ConeGeometry(.14, .49, 6).rotateZ(-side * .34), 0xffdfae, side * .36, 3.36, .61);
+      armor.add(new THREE.ConeGeometry(.22, .77, 6).rotateZ(-side * .6), trim, side * 1.64, 3.41, 0);
+    } else {
+      armor.box(.25, .45, .23, iron, side * .31, 3.27, .54);
+      armor.box(.1, .29, .14, trim, side * .27, 3.27, .63);
+    }
+    if (siege) {
+      armor.add(new THREE.CylinderGeometry(.37, .55, 1.75, 8), iron, x, 3.32, -.56);
+      armor.add(new THREE.CylinderGeometry(.39, .39, .18, 8), core, x, 4.18, -.56);
+    }
+  }
+  if (kind === 'crimson_juggernaut') {
+    armor.add(new THREE.TorusGeometry(.5, .16, 6, 12, Math.PI).rotateY(1.57), core, 0, 3.99, 0);
+  }
+  const plating = new THREE.Mesh(armor.build(), new THREE.MeshStandardMaterial({
+    vertexColors: true, metalness: .36, roughness: .46,
+  }));
+  plating.castShadow = true;
+  root.add(plating);
+
   // Orc back war-banner or Demon wings
   if (kind === 'orc_warlord') {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.8, 6), accentMat);
@@ -192,13 +222,25 @@ export function buildBossRig(kind: BossKind): {
     flag.position.set(0, 4.5, -0.75);
     root.add(pole, flag);
   } else if (kind === 'inferno_demon') {
-    const wingGeo = new THREE.BoxGeometry(1.9, 2.2, 0.18);
+    const membrane = new THREE.Shape();
+    membrane.moveTo(.84, -.42);
+    membrane.lineTo(.65, .64);
+    membrane.lineTo(-.43, 1.68);
+    membrane.lineTo(-1.45, 1.22);
+    membrane.quadraticCurveTo(-.88, .91, -1.33, -.44);
+    membrane.quadraticCurveTo(-.69, .05, -.37, -.85);
+    membrane.quadraticCurveTo(.16, -.25, .5, -.91);
+    membrane.closePath();
+    const wingGeo = new THREE.ExtrudeGeometry(membrane, {
+      depth: .14, bevelEnabled: false, curveSegments: 5,
+    });
     const wingL = new THREE.Mesh(wingGeo, accentMat);
     wingL.position.set(-1.6, 3.2, -0.65);
-    wingL.rotation.set(0.15, -0.35, 0.3);
+    wingL.rotation.set(0.15, -0.35, 0.08);
     const wingR = wingL.clone();
     wingR.position.x = 1.6;
-    wingR.rotation.set(0.15, 0.35, -0.3);
+    wingR.scale.x = -1;
+    wingR.rotation.set(0.15, 0.35, -0.08);
     root.add(wingL, wingR);
   }
 
@@ -216,7 +258,11 @@ export function buildBossRig(kind: BossKind): {
   const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.2, 6), accentMat);
   handle.rotation.x = Math.PI * 0.42;
   handle.position.set(0.1, -1.1, 0.9);
-  const axeHead = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.05, 0.85), weaponMat);
+  const weaponHead = siege ? new THREE.BoxGeometry(1.17, .94, .85)
+    : demon ? new THREE.OctahedronGeometry(.72).scale(.75, 1.22, 1)
+    : orc ? new THREE.CylinderGeometry(.65, .4, .39, 7).rotateZ(Math.PI / 2)
+    : new THREE.DodecahedronGeometry(.71);
+  const axeHead = new THREE.Mesh(weaponHead, weaponMat);
   axeHead.position.set(0.1, -1.35, 1.85);
   rightArm.add(armMeshR, handle, axeHead);
 
