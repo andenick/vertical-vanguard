@@ -5,6 +5,15 @@ export default defineConfig({
   plugins: [react()],
   build: {
     target: 'esnext',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('/node_modules/three/')) {
+            return id.endsWith('/three.core.js') ? 'three-core' : 'three';
+          }
+        },
+      },
+    },
   },
   server: {
     port: 5173,

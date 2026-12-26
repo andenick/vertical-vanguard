@@ -740,8 +740,12 @@ export class GameSim {
           // Paired-gate mutual exclusion: shatter sibling atomically on trigger
           if (g.pairId) {
             for (const sib of this.gates) {
-              if (sib.pairId === g.pairId && sib.id !== g.id) {
+              if (!sib.consumed && sib.pairId === g.pairId && sib.id !== g.id) {
                 sib.consumed = true;
+                this.emit({
+                  kind: 'gate_shatter', id: sib.id, x: sib.x, z: sib.z, width: sib.width,
+                  positive: sib.op === 'stat' || sib.op === 'mul' || (sib.op === 'add' && sib.value >= 0),
+                });
               }
             }
           }
@@ -869,6 +873,8 @@ export class GameSim {
         if (e.bombTimer <= 0) {
           e.bombTimer = 3.2;
           this.hazards.push({
+            launchX: e.x,
+            launchZ: e.z,
             id: this.allocId(),
             x: Math.max(-ROAD_HALF_WIDTH + 1.4, Math.min(ROAD_HALF_WIDTH - 1.4, this.playerX)),
             z: PLAYER_Z,

@@ -319,7 +319,7 @@ export function stepBoss(ctx: BossStepContext): void {
               : 38;
       ctx.damagePlayer(baseDmg + (boss.phase - 1) * 6);
     }
-    emit({ kind: 'boss_impact', x: boss.x, z: boss.z, zones: boss.lockedZones });
+    emit({ kind: 'boss_impact', attackType: boss.attackType, x: boss.x, z: boss.z, zones: boss.lockedZones });
     return;
   }
 

@@ -72,16 +72,19 @@ describe('Paired-gate mutual exclusion', () => {
     );
 
     let triggered = 0;
+    const shattered: number[] = [];
     for (let i = 0; i < 60 * 10; i++) {
       sim.setTargetX(i % 2 === 0 ? -0.1 : 0.1);
       sim.step(FIXED_DT);
       for (const ev of sim.consumeEvents()) {
         if (ev.kind === 'gate_trigger') triggered += 1;
+        if (ev.kind === 'gate_shatter') shattered.push(ev.x);
       }
       if (sim.time > 10) break;
     }
 
     expect(triggered).toBe(1);
+    expect(shattered).toEqual([1.6]);
     expect(sim.soldiers).toBe(12);
   });
 });

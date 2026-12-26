@@ -59,18 +59,18 @@ export function App() {
     sim.status = 'idle';
     // Fast-forward slightly by spawning opening barrels and a red pack in view
     sim.barrels = [
-      { id: 101, x: -2.4, z: -8, radius: 0.92, hp: 6, maxHp: 6, reward: { kind: 'weapon', tier: 4 }, consumed: false, hitFlash: 0, rollAngle: 0 },
-      { id: 102, x: 2.5, z: -14, radius: 0.92, hp: 16, maxHp: 16, reward: { kind: 'soldiers', amount: 8 }, consumed: false, hitFlash: 0, rollAngle: 0 },
+      { id: 101, x: -2.4, z: -5.5, radius: 0.92, hp: 6, maxHp: 6, reward: { kind: 'weapon', tier: 4 }, consumed: false, hitFlash: 0, rollAngle: 0 },
+      { id: 102, x: 2.5, z: -5.5, radius: 0.92, hp: 16, maxHp: 16, reward: { kind: 'soldiers', amount: 8 }, consumed: false, hitFlash: 0, rollAngle: 0 },
     ];
     sim.gates = [
-      { id: 201, x: -2.4, baseX: -2.4, z: -20, width: 4.0, op: 'add', value: -12, shootable: true, slideAmp: 0, slideFreq: 1, slidePhase: 0, consumed: false, hitFlash: 0, label: '-12' },
-      { id: 202, x: 2.4, baseX: 2.4, z: -20, width: 4.0, op: 'mul', value: 2, shootable: false, slideAmp: 0, slideFreq: 1, slidePhase: 0, consumed: false, hitFlash: 0, label: '×2' },
+      { id: 201, x: -2.4, baseX: -2.4, z: -12.6, width: 4.0, op: 'add', value: -12, shootable: true, slideAmp: 0, slideFreq: 1, slidePhase: 0, consumed: false, hitFlash: 0, label: '-12' },
+      { id: 202, x: 2.4, baseX: 2.4, z: -12.6, width: 4.0, op: 'mul', value: 2, shootable: false, slideAmp: 0, slideFreq: 1, slidePhase: 0, consumed: false, hitFlash: 0, label: '×2' },
     ];
     sim.enemies = Array.from({ length: 12 }).map((_, i) => ({
       id: 300 + i,
       kind: i < 2 ? 'shield' : 'raider',
       x: -2.6 + (i % 4) * 1.65,
-      z: -11 - Math.floor(i / 4) * 1.8,
+      z: -7.7 - Math.floor(i / 4) * 1.32,
       radius: 0.45,
       hp: 8,
       maxHp: 8,

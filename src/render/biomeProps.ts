@@ -7,6 +7,8 @@ export class BiomePropManager {
   private slots: Array<{ obj: THREE.Group; baseZ: number }> = [];
   private spanZ = 78;
   private startZ = -60;
+  private foam?: THREE.InstancedMesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
+  private ripple = new THREE.Object3D();
   private waterMesh: THREE.Mesh | null = null;
   private groundMesh: THREE.Mesh | null = null;
 
@@ -25,6 +27,13 @@ export class BiomePropManager {
       this.waterMesh.rotation.x = -Math.PI * 0.5;
       this.waterMesh.position.set(0, -1.6, -24);
       this.group.add(this.waterMesh);
+      this.foam = new THREE.InstancedMesh(
+        new THREE.CircleGeometry(1, 8).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: 0xb7f6ff, transparent: true, opacity: 0.38, depthWrite: false }),
+        96,
+      );
+      this.foam.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.group.add(this.foam);
 
       // Bridge side parapet walls
       const wallMat = new THREE.MeshStandardMaterial({ color: biome.curbColor, roughness: 0.72 });
@@ -176,8 +185,20 @@ export class BiomePropManager {
       const z = this.startZ + ((s.baseZ - this.startZ + scrollDistance) % this.spanZ);
       s.obj.position.z = z;
     }
-    if (this.waterMesh) {
+    if (this.waterMesh && this.foam) {
       this.waterMesh.position.y = -1.6 + Math.sin(time * 2.0) * 0.08;
+      this.foam.position.y = this.waterMesh.position.y + 0.035;
+      for (let i = 0; i < this.foam.count; i++) {
+        const side = i % 2 ? 1 : -1;
+        const drift = Math.sin(i * 7 + time * 1.5);
+        const x = side * (7 + (i * 2.37) % 6 + drift * 0.5);
+        const z = ((i * 13.7 + scrollDistance + time * 0.8) % 55) - 44;
+        this.ripple.position.set(x, 0, z);
+        this.ripple.scale.set(0.7 + drift * 0.48, 1, 0.075);
+        this.ripple.updateMatrix();
+        this.foam.setMatrixAt(i, this.ripple.matrix);
+      }
+      this.foam.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -185,6 +206,10 @@ export class BiomePropManager {
     while (this.group.children.length > 0) {
       this.group.remove(this.group.children[0]);
     }
+    this.foam?.dispose();
+    this.foam?.geometry.dispose();
+    this.foam?.material.dispose();
+    this.foam = undefined;
     this.slots = [];
     this.waterMesh = null;
     this.groundMesh = null;

@@ -15,9 +15,9 @@ Technical reference for **Vertical Vanguard**'s decoupled simulation, collision 
   - `DESPAWN_Z = 9.0` (passed entities culled behind camera).
 - **Camera** (`src/render/scene.ts`):
   - Position: `(attractX, 17.8 + bossPull * 0.55, 16.4 + bossPull)` where `bossPull = sim.boss ? 1.8 : 0` and `attractX = isTitle ? sin(t * 0.0005) * 1.2 : playerX * 0.08`.
-  - LookAt: `(attractX * 0.35, 0.2, -5.6 - bossPull * 0.6)`.
-  - FOV: `48°` for `aspect >= 0.58` (`9:16` desktop frame); `53°` for narrower mobile viewports (`aspect < 0.58`).
-  - *Note for P0 refinement*: On `390×844` (`aspect = 0.462`), derive `vFov` from a locked horizontal FOV so the floating squad count badge has padding at `±ROAD_HALF_WIDTH`.
+  - Combat looks toward `(attractX * 0.35, 0.2, -5.6 - bossPull * 0.6)`. The title camera aims at Z = −3.4, with the idle squad drawn at Z = 0.5.
+  - Each resize derives the vertical field of view from the aspect ratio using `vFov = max(48°, 2 atan(tan(30.5° / 2) / aspect))`. This keeps at least 30.5° of horizontal coverage on narrow phones.
+  - The badge and health bar share an X position clamped to ±3.75. Steering and collision coordinates remain unchanged.
 
 ---
 
@@ -45,7 +45,7 @@ renderer.render(sim, rawDt, isTitleAttract)
 - `'defeat'` → `soldiers <= 0`; awards consolation gold `round(kills * 1.5)`.
 
 ### `SimEvent` Discriminated Union
-`shot` · `barrel_hit` · `barrel_break` · `gate_hit` · `gate_flip` · `gate_trigger` · `enemy_hit` · `enemy_kill` · `explosion` · `squad_gain` · `squad_loss` · `weapon_upgrade` · `hero_spawn` · `boss_spawn` · `boss_telegraph` · `boss_impact` · `boss_kill` · `overdrive` · `victory` · `defeat`.
+`shot` · `barrel_hit` · `barrel_break` · `gate_hit` · `gate_flip` · `gate_shatter` · `gate_trigger` · `enemy_hit` · `enemy_kill` · `explosion` · `squad_gain` · `squad_loss` · `weapon_upgrade` · `hero_spawn` · `boss_spawn` · `boss_telegraph` · `boss_impact` · `boss_kill` · `overdrive` · `victory` · `defeat`.
 
 ---
 
@@ -104,16 +104,20 @@ Each wave samples live squad `currentDps` (floored at `8`) to compute:
 - **InstancedMesh Pools**:
   | Pool | Max Instances | Notes |
   | :--- | :---: | :--- |
-  | `soldierBodyPool` / `soldierHeadPool` / `soldierGunPool` | `60` | Per-instance color encodes elite visual promotion (royal blue → silver → gold above 60 logical units) |
+  | `SquadModels` armor, trim, six weapons and muzzle flashes | `60` | Per-instance color encodes elite visual promotion (royal blue → silver → gold above 60 logical units) |
   | `enemyBodyPool` / `enemyHeadPool` / `enemyHpPool` | `220` | White flash on `hitFlash > 0.25`; grey neutral tint; orange bombardier; dark maroon shield |
   | `enemyShieldPool` | `80` | Front tower shield boxes attached only to `shield` units |
-  | `bulletPool` | `360` | Elongated neon/amber tracer boxes rotated along `atan2(vx, vz)` |
+  | `bulletPool` | `360` | Tracer length scales with `hypot(vx, vz)`. Heading follows `atan2(vx, vz)` |
   | `VFXSystem.instanced` | `320` | Dynamic-draw-usage cube fragments with gravity + lifetime scale decay |
+- **Combat visuals** (`src/render/squad.ts`, `src/render/attacks.ts` and `src/render/scene.ts`)
+  - Non-hero `shot` events start recoil and a muzzle flash. Only the equipped weapon pool is visible.
+  - Bombardier hazards capture launch coordinates. Boss attacks capture their origin on `boss_telegraph`. Shells and fireballs follow a linear trajectory plus a vertical offset of `4 h t (1 − t)`, where t is the fraction of the telegraph completed. Boulders roll down the locked lanes to `PLAYER_Z`.
+  - `gate_shatter` carries the consumed sibling’s position, width and sign to the particle system. Each crossing still applies only one gate operation.
 - **Dynamic Texture Caching (`src/render/gateTextures.ts`)**:
   - Gate textures keyed by `"${label}|p|m"`, barrel/squad badge textures keyed by `"${variant}|${text}"` — updated only when integer `Math.ceil(hp)` or `soldiers` changes.
   - LRU-style FIFO eviction keeps `gateTexCache <= 160` and `badgeTexCache <= 220`.
 - **Biome Treadmill (`src/render/biomeProps.ts`)**:
-  - `12` roadside rows spaced across `spanZ = 78` (`startZ = -60`) wrapped modulo `spanZ` using `sim.scrollDistance`. Zero runtime allocations while scrolling.
+  - `12` roadside rows spaced across `spanZ = 78` (`startZ = -60`) wrapped modulo `spanZ` using `sim.scrollDistance`. Bridge foam uses one 96-instance mesh. The Stage 18 fortress appears behind the campaign boss.
 
 ---
 

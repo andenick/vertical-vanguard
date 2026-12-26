@@ -32,6 +32,7 @@ export function HUD({ snap, muted, onToggleMute, onPause, onOverdrive }: HUDProp
         </div>
 
         <div className={`hud-threat-wrap ${isBoss ? 'is-boss' : ''}`} id="hud-threat-bar">
+          {isBoss && <span className="hud-boss-name">{snap.boss!.name}</span>}
           <div className="hud-skull-emblem" aria-hidden="true">
             <svg viewBox="0 0 36 36" width="30" height="30">
               <path d="M8 10 C4 6, 3 2, 7 3 C9 4, 11 7, 13 9 Z" fill="#efe6cf" stroke="#2c1d13" strokeWidth="1.5" />
@@ -45,9 +46,10 @@ export function HUD({ snap, muted, onToggleMute, onPause, onOverdrive }: HUDProp
           </div>
           <div className="hud-bar-track">
             <div className="hud-bar-fill" style={{ width: `${barPct}%` }} />
-            <span className="hud-bar-label">
-              {isBoss ? `${snap.boss!.name} · ${barCurrent}` : barCurrent}
-            </span>
+            {isBoss && [65, 32].map(percent => (
+              <span key={percent} aria-hidden="true" className="hud-phase-notch" style={{ left: `${percent}%` }} />
+            ))}
+            <span className="hud-bar-label">{barCurrent}</span>
           </div>
         </div>
 

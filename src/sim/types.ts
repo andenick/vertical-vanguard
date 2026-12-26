@@ -86,6 +86,8 @@ export interface EnemyEntity {
 }
 
 export interface HazardEntity {
+  launchX: number;
+  launchZ: number;
   id: number;
   x: number;
   z: number;
@@ -264,6 +266,7 @@ export type SimEvent =
   | { kind: 'barrel_break'; id: number; x: number; z: number; reward: BarrelReward; label: string }
   | { kind: 'gate_hit'; id: number; x: number; z: number; value: number; positive: boolean }
   | { kind: 'gate_flip'; id: number; x: number; z: number; value: number }
+  | { kind: 'gate_shatter'; id: number; x: number; z: number; width: number; positive: boolean }
   | { kind: 'gate_trigger'; id: number; x: number; z: number; label: string; positive: boolean }
   | { kind: 'enemy_hit'; id: number; x: number; z: number; kindType: EnemyKind }
   | { kind: 'enemy_kill'; id: number; x: number; z: number; kindType: EnemyKind }
@@ -274,7 +277,7 @@ export type SimEvent =
   | { kind: 'hero_spawn'; x: number; z: number }
   | { kind: 'boss_spawn'; kindType: BossKind; name: string; x: number; z: number }
   | { kind: 'boss_telegraph'; x: number; z: number; zones: BossLockedZone[] }
-  | { kind: 'boss_impact'; x: number; z: number; zones: BossLockedZone[] }
+  | { kind: 'boss_impact'; attackType?: BossState['attackType']; x: number; z: number; zones: BossLockedZone[] }
   | { kind: 'boss_kill'; kindType: BossKind; x: number; z: number }
   | { kind: 'overdrive'; x: number; z: number }
   | { kind: 'victory'; stars: number; goldEarned: number }

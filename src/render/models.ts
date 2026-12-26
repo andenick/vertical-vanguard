@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ModelParts } from './geometry';
 import type { BarrelReward, BossKind, WeaponTier } from '../sim/types';
 
 export function buildRewardIconMesh(reward: BarrelReward): THREE.Group {
@@ -143,8 +144,8 @@ export function buildBossRig(kind: BossKind): {
     weaponMat = new THREE.MeshStandardMaterial({ color: 0xff8c1a, emissive: 0xff4500, emissiveIntensity: 1.0 });
   } else {
     // Siege Colossus
-    bodyMat = new THREE.MeshStandardMaterial({ color: 0x262930, roughness: 0.28, metalness: 0.8 });
-    accentMat = new THREE.MeshStandardMaterial({ color: 0xf2c142, roughness: 0.22, metalness: 0.9 });
+    bodyMat = new THREE.MeshStandardMaterial({ color: 0x485368, roughness: 0.38, metalness: 0.42 });
+    accentMat = new THREE.MeshStandardMaterial({ color: 0xf2c142, roughness: 0.32, metalness: 0.48 });
     hornMat = new THREE.MeshStandardMaterial({ color: 0x35e0ff, emissive: 0x0a8cbf, emissiveIntensity: 0.8 });
     weaponMat = new THREE.MeshStandardMaterial({ color: 0x454e5e, roughness: 0.25, metalness: 0.85 });
   }
@@ -235,4 +236,49 @@ export function buildBossRig(kind: BossKind): {
 
   root.add(torso, legL, legR, pauldronL, pauldronR, head, hornL, hornR, eyeL, eyeR, leftArm, rightArm, shieldMesh);
   return { root, shieldMesh, leftArm, rightArm };
+}
+
+// A single static mesh for the bridge finale, viewed from the south.
+export function buildFortress() {
+  const parts = new ModelParts();
+  const stone = 0x778297;
+  const trim = 0xdde2db;
+  const iron = 0x273044;
+  const gold = 0xffba3c;
+  parts.box(10, 7.3, 2, stone, 0, 3.65, 0);
+  parts.box(10, 0.38, 2.4, trim, 0, 7.28, 0);
+  for (let i = -4; i <= 4; i++) parts.box(0.64, 0.8, 1.6, stone, i * 1.1, 7.8, 0);
+
+  // Oak portcullis, individual voussoirs and a gilded keystone.
+  for (let i = -6; i <= 6; i++) {
+    const x = i * 0.5;
+    const height = 3.1 + Math.sqrt(3.25 ** 2 - x ** 2);
+    parts.box(0.5, height, 0.2, i % 2 ? 0x64392b : 0x452a27, x, height / 2, 1.08);
+    parts.box(0.085, height, 0.08, iron, x, height / 2, 1.22);
+  }
+  for (const y of [0.6, 2.5, 4.1]) parts.box(6.4, 0.18, 0.14, iron, 0, y, 1.28);
+  for (let i = 0; i < 17; i++) {
+    const angle = (i + 0.5) * Math.PI / 17;
+    const block = new THREE.BoxGeometry(i === 8 ? 1.05 : 0.74, 0.65, 0.72);
+    parts.add(block.rotateZ(angle), i === 8 ? gold : i % 2 ? trim : 0xb8c2cc,
+      3.5 * Math.cos(angle), 3.1 + 3.5 * Math.sin(angle), 1.35);
+  }
+  for (const side of [-1, 1]) {
+    const x = side * 5.6;
+    parts.box(0.72, 3.1, 0.72, trim, side * 3.5, 1.55, 1.35);
+    parts.add(new THREE.CylinderGeometry(1.9, 2.05, 9, 12), stone, x, 4.5, 0);
+    for (const y of [0.4, 3, 8.7]) {
+      parts.add(new THREE.CylinderGeometry(2.12, 2.12, 0.36, 12), trim, x, y, 0);
+    }
+    for (let i = 0; i < 10; i++) {
+      const angle = i * Math.PI / 5;
+      parts.add(new THREE.BoxGeometry(0.73, 0.9, 0.64).rotateY(angle), trim,
+        x + 1.72 * Math.sin(angle), 9.35, 1.72 * Math.cos(angle));
+    }
+    parts.box(1.42, 3.95, 0.12, 0x9f1831, x, 6.1, 2.02);
+    parts.box(1.84, 0.18, 0.22, gold, x, 8.1, 2.02);
+    parts.add(new THREE.BoxGeometry(0.76, 0.76, 0.1).rotateZ(Math.PI / 4), gold, x, 6.35, 2.14);
+    parts.box(0.24, 1.6, 0.14, iron, x, 6.35, 2.2);
+  }
+  return new THREE.Mesh(parts.build(), new THREE.MeshStandardMaterial({ vertexColors: true }));
 }

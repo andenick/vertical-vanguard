@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { BIOME_PALETTES, type BiomePalette } from '../data/biomes';
-import { computeFormationOffsets } from '../sim/formation';
+import { AttackModels } from './attacks';
+import { SquadModels } from './squad';
 import { formatBarrelLabel, type GameSim } from '../sim/engine';
 import {
-  MAX_RENDERED_SOLDIERS,
+  ROAD_HALF_WIDTH,
   PLAYER_Z,
   ROAD_WIDTH,
   type BiomeId,
@@ -19,7 +20,7 @@ import {
   getGateTexture,
   getNumberBadgeTexture,
 } from './gateTextures';
-import { buildBossRig, buildHeroChampionMesh, buildRewardIconMesh } from './models';
+import { buildBossRig, buildFortress, buildHeroChampionMesh, buildRewardIconMesh } from './models';
 import { VFXSystem } from './vfx';
 
 export interface FloatingCallout {
@@ -63,9 +64,7 @@ export class BattleRenderer {
   private vfx = new VFXSystem();
 
   // Instanced pools
-  private soldierBodyPool: THREE.InstancedMesh;
-  private soldierHeadPool: THREE.InstancedMesh;
-  private soldierGunPool: THREE.InstancedMesh;
+  private squad = new SquadModels();
   private enemyBodyPool: THREE.InstancedMesh;
   private enemyHeadPool: THREE.InstancedMesh;
   private enemyShieldPool: THREE.InstancedMesh;
@@ -82,8 +81,8 @@ export class BattleRenderer {
   private barrelVisuals = new Map<number, BarrelVisual>();
   private gateVisuals = new Map<number, GateVisual>();
   private dividerVisuals = new Map<number, THREE.Mesh>();
-  private hazardVisuals = new Map<number, THREE.Group>();
-  private bossZoneMeshes: THREE.Mesh[] = [];
+  private fortress?: ReturnType<typeof buildFortress>;
+  private attacks = new AttackModels();
   private bossRig: {
     kind: BossKind;
     root: THREE.Group;
@@ -145,26 +144,7 @@ export class BattleRenderer {
     this.scene.add(this.propMgr.group);
     this.scene.add(this.vfx.group);
 
-    // Player soldier instanced pools
-    this.soldierBodyPool = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.42, 0.56, 0.3),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.36, metalness: 0.25 }),
-      MAX_RENDERED_SOLDIERS,
-    );
-    this.soldierBodyPool.castShadow = true;
-
-    this.soldierHeadPool = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.19, 10, 8),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.32, metalness: 0.45 }),
-      MAX_RENDERED_SOLDIERS,
-    );
-    this.soldierHeadPool.castShadow = true;
-
-    this.soldierGunPool = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.12, 0.14, 0.65),
-      new THREE.MeshStandardMaterial({ color: 0x353c45, roughness: 0.3, metalness: 0.85 }),
-      MAX_RENDERED_SOLDIERS,
-    );
+    this.scene.add(this.squad.group, this.attacks.group);
 
     // Enemy instanced pools
     const maxEnemies = 220;
@@ -201,9 +181,6 @@ export class BattleRenderer {
     );
 
     this.scene.add(
-      this.soldierBodyPool,
-      this.soldierHeadPool,
-      this.soldierGunPool,
       this.enemyBodyPool,
       this.enemyHeadPool,
       this.enemyShieldPool,
@@ -276,7 +253,7 @@ export class BattleRenderer {
     if (this.activeBiome === biomeId) return;
     this.activeBiome = biomeId;
     const p: BiomePalette = BIOME_PALETTES[biomeId];
-    this.scene.background = new THREE.Color(p.skyTop);
+    this.scene.background = new THREE.Color(p.fogColor);
     this.scene.fog = new THREE.Fog(p.fogColor, p.fogNear, p.fogFar);
     this.ambientLight.color.setHex(p.ambientColor);
     this.ambientLight.intensity = p.ambientIntensity;
@@ -298,8 +275,9 @@ export class BattleRenderer {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     this.camera.aspect = w / h;
-    // Keep the full 10-unit road + squad badges clearly visible across narrow portrait screens
-    this.camera.fov = w / h < 0.58 ? 53 : 48;
+    // Guarantee a 30.5° horizontal field on phones. Retain lane depth on wide screens.
+    const halfWidth = Math.tan(THREE.MathUtils.degToRad(30.5 / 2));
+    this.camera.fov = Math.max(48, THREE.MathUtils.radToDeg(2 * Math.atan(halfWidth / this.camera.aspect)));
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
   }
@@ -321,7 +299,9 @@ export class BattleRenderer {
 
   processEvents(events: SimEvent[]): void {
     for (const ev of events) {
-      if (ev.kind === 'barrel_hit') {
+      if (ev.kind === 'shot' && !ev.isHero) {
+        this.squad.fire();
+      } else if (ev.kind === 'barrel_hit') {
         this.vfx.spawnBurst(ev.x, 0.7, ev.z, 0xc79256, 3, 3.8, 0.55);
       } else if (ev.kind === 'barrel_break') {
         this.vfx.spawnBurst(ev.x, 0.9, ev.z, 0xa86f38, 12, 6.2, 0.95);
@@ -332,6 +312,13 @@ export class BattleRenderer {
         this.vfx.spawnUpgradeAura(ev.x, ev.z, 0x3de0ff);
         this.emitCallout('BLUE!', ev.x, ev.z, '#63ebff');
         this.shakeMag = Math.max(this.shakeMag, 0.18);
+      } else if (ev.kind === 'gate_shatter') {
+        const tint = ev.positive ? 0x4edcff : 0xff5342;
+        for (let column = 0; column < 7; column++) {
+          const x = ev.x + ev.width * (column - 3) / 7;
+          this.vfx.spawnBurst(x, 0.55, ev.z, tint, 3, 3.6, 1.4);
+          this.vfx.spawnBurst(x, 1.75, ev.z, column % 2 ? tint : 0xfff6cb, 2, 2.4, 1.1);
+        }
       } else if (ev.kind === 'gate_trigger') {
         this.vfx.spawnUpgradeAura(ev.x, ev.z, ev.positive ? 0x3de0ff : 0xff3b3b);
         this.emitCallout(ev.label, ev.x, ev.z, ev.positive ? '#72f0ff' : '#ff6b6b');
@@ -351,10 +338,13 @@ export class BattleRenderer {
       } else if (ev.kind === 'boss_spawn') {
         this.shakeMag = Math.max(this.shakeMag, 0.42);
         this.emitCallout(ev.name.toUpperCase(), 0, -10, '#ffae42');
+      } else if (ev.kind === 'boss_telegraph') {
+        this.attacks.lock(ev.x, ev.z);
       } else if (ev.kind === 'boss_impact') {
         this.shakeMag = Math.max(this.shakeMag, 0.38);
         for (const z of ev.zones) {
-          this.vfx.spawnExplosion(z.x, z.z, z.kind === 'circle' ? z.radius : z.width * 0.65);
+          const hitZ = ev.attackType === 'boulder' ? PLAYER_Z : z.z;
+          this.vfx.spawnExplosion(z.x, hitZ, z.kind === 'circle' ? z.radius : z.width * 0.65);
         }
       } else if (ev.kind === 'overdrive') {
         this.vfx.spawnUpgradeAura(ev.x, ev.z, 0xffd645);
@@ -387,66 +377,25 @@ export class BattleRenderer {
     const bossPull = sim.boss ? 1.8 : 0;
     const attractX = isTitleAttract ? Math.sin(performance.now() * 0.0005) * 1.2 : sim.playerX * 0.08;
     this.camera.position.set(attractX + sx, 17.8 + bossPull * 0.55 + sy, 16.4 + bossPull);
-    this.camera.lookAt(attractX * 0.35, 0.2, -5.6 - bossPull * 0.6);
+    this.camera.lookAt(attractX * 0.35, 0.2, isTitleAttract ? -3.4 : -5.6 - bossPull * 0.6);
 
-    this.syncPlayerSquad(sim);
+    this.syncPlayerSquad(sim, dt, isTitleAttract);
     this.syncEnemies(sim);
     this.syncProjectiles(sim);
     this.syncBarrels(sim, dt);
     this.syncGates(sim);
     this.syncDividers(sim);
-    this.syncHazards(sim);
+    this.attacks.update(sim.hazards, sim.boss);
     this.syncBoss(sim, dt);
 
     this.renderer.render(this.scene, this.camera);
   }
 
-  private syncPlayerSquad(sim: GameSim): void {
-    const offsets = computeFormationOffsets(sim.soldiers, sim.squadWidth);
-    const spec = WEAPON_SPECS[sim.weaponTier];
-    const gunScaleZ = sim.weaponTier === 4 ? 1.35 : sim.weaponTier === 5 ? 1.55 : sim.weaponTier === 6 ? 1.25 : 1.0;
-    const gunColor = new THREE.Color(sim.weaponTier >= 5 ? spec.colorHex : sim.weaponTier === 4 ? 0xd9a73e : 0x3b424c);
-
-    this.soldierBodyPool.count = offsets.length;
-    this.soldierHeadPool.count = offsets.length;
-    this.soldierGunPool.count = offsets.length;
-
-    const bobAmp = sim.status === 'playing' ? 0.07 : 0.03;
-    for (let i = 0; i < offsets.length; i++) {
-      const slot = offsets[i];
-      const bx = sim.playerX + slot.ox;
-      const bz = PLAYER_Z + slot.oz;
-      const bob = Math.abs(Math.sin(sim.time * 11 + i * 0.9)) * bobAmp;
-
-      // Elite visual promotion (royal blue -> silver -> gold armor)
-      const bodyColor = slot.tier === 2 ? 0xeab32c : slot.tier === 1 ? 0x3f8cff : 0x1d63dc;
-      const headColor = slot.tier === 2 ? 0xffdf78 : slot.tier === 1 ? 0xd6e6ff : 0x2674ff;
-
-      this.dummy.position.set(bx, 0.36 + bob, bz);
-      this.dummy.rotation.set(0, 0, 0);
-      this.dummy.scale.set(1, 1, 1);
-      this.dummy.updateMatrix();
-      this.soldierBodyPool.setMatrixAt(i, this.dummy.matrix);
-      this.soldierBodyPool.setColorAt(i, new THREE.Color(bodyColor));
-
-      this.dummy.position.set(bx, 0.8 + bob, bz);
-      this.dummy.updateMatrix();
-      this.soldierHeadPool.setMatrixAt(i, this.dummy.matrix);
-      this.soldierHeadPool.setColorAt(i, new THREE.Color(headColor));
-
-      this.dummy.position.set(bx + 0.24, 0.44 + bob, bz - 0.32);
-      this.dummy.scale.set(sim.weaponTier === 4 ? 1.45 : 1, sim.weaponTier === 6 ? 1.6 : 1, gunScaleZ);
-      this.dummy.updateMatrix();
-      this.soldierGunPool.setMatrixAt(i, this.dummy.matrix);
-      this.soldierGunPool.setColorAt(i, gunColor);
-    }
-
-    this.soldierBodyPool.instanceMatrix.needsUpdate = true;
-    this.soldierHeadPool.instanceMatrix.needsUpdate = true;
-    this.soldierGunPool.instanceMatrix.needsUpdate = true;
-    if (this.soldierBodyPool.instanceColor) this.soldierBodyPool.instanceColor.needsUpdate = true;
-    if (this.soldierHeadPool.instanceColor) this.soldierHeadPool.instanceColor.needsUpdate = true;
-    if (this.soldierGunPool.instanceColor) this.soldierGunPool.instanceColor.needsUpdate = true;
+  private syncPlayerSquad(sim: GameSim, dt: number, title: boolean): void {
+    const z = title ? 0.5 : PLAYER_Z;
+    this.squad.update(sim, z, dt, this.camera, title);
+    const limit = ROAD_HALF_WIDTH - 1.25;
+    const badgeX = THREE.MathUtils.clamp(sim.playerX, -limit, limit);
 
     this.heroMesh.visible = sim.heroActive && sim.soldiers > 0;
     if (this.heroMesh.visible) {
@@ -460,11 +409,11 @@ export class BattleRenderer {
       (this.squadBadge.material as THREE.SpriteMaterial).needsUpdate = true;
     }
     this.squadBadge.visible = sim.soldiers > 0;
-    this.squadBadge.position.set(sim.playerX, 2.25, PLAYER_Z + 0.2);
+    this.squadBadge.position.set(badgeX, 2.85, z - 0.4);
 
     // Frontline green squad health bar (matches App Store Shots 7-8)
     this.squadHpBg.visible = sim.soldiers > 0;
-    this.squadHpBg.position.set(sim.playerX, 1.45, PLAYER_Z - 0.7);
+    this.squadHpBg.position.set(badgeX, 2.0, z - 0.65);
     const ratio = Math.max(0.04, Math.min(1, sim.frontHp / Math.max(1, sim.maxSoldierHp)));
     this.squadHpFill.scale.x = ratio;
     this.squadHpFill.position.x = -(1 - ratio) * 0.99;
@@ -570,7 +519,7 @@ export class BattleRenderer {
       this.dummy.position.set(p.x, 0.56, p.z);
       this.dummy.rotation.set(0, Math.atan2(p.vx, p.vz), 0);
       const sx = p.isHero ? 1.8 : p.tier === 6 ? 2.4 : p.tier === 5 ? 1.5 : 1.0;
-      const sz = p.isHero ? 2.0 : p.tier === 5 ? 2.1 : p.tier === 6 ? 1.2 : 1.0;
+      const sz = (Math.hypot(p.vx, p.vz) / 46) * (p.isHero ? 1.55 : 1);
       this.dummy.scale.set(sx, sx, sz);
       this.dummy.updateMatrix();
       this.bulletPool.setMatrixAt(i, this.dummy.matrix);
@@ -717,49 +666,23 @@ export class BattleRenderer {
     }
   }
 
-  private syncHazards(sim: GameSim): void {
-    const alive = new Set<number>();
-    for (const h of sim.hazards) {
-      alive.add(h.id);
-      let g = this.hazardVisuals.get(h.id);
-      if (!g) {
-        g = new THREE.Group();
-        const outer = new THREE.Mesh(
-          new THREE.RingGeometry(h.radius * 0.85, h.radius, 24),
-          new THREE.MeshBasicMaterial({ color: 0xff2f2f, side: THREE.DoubleSide, transparent: true, opacity: 0.88 }),
-        );
-        outer.rotation.x = -Math.PI * 0.5;
-        const inner = new THREE.Mesh(
-          new THREE.CircleGeometry(h.radius, 24),
-          new THREE.MeshBasicMaterial({ color: 0xff451f, side: THREE.DoubleSide, transparent: true, opacity: 0.35 }),
-        );
-        inner.rotation.x = -Math.PI * 0.5;
-        inner.position.y = 0.01;
-        g.add(outer, inner);
-        g.position.set(h.x, 0.06, h.z);
-        this.scene.add(g);
-        this.hazardVisuals.set(h.id, g);
-      }
-      const p = Math.min(1, h.elapsed / Math.max(0.1, h.telegraphDuration));
-      g.children[1].scale.setScalar(Math.max(0.1, p));
-    }
-    for (const [id, g] of this.hazardVisuals.entries()) {
-      if (!alive.has(id)) {
-        this.scene.remove(g);
-        this.hazardVisuals.delete(id);
-      }
-    }
-  }
-
   private syncBoss(sim: GameSim, dt: number): void {
     const boss = sim.boss;
+    if (sim.mode === 'campaign' && sim.stageId === 18 && boss) {
+      if (!this.fortress) {
+        this.fortress = buildFortress();
+        this.scene.add(this.fortress);
+      }
+      this.fortress.visible = true;
+      this.fortress.position.z = boss.z - 10;
+    } else if (this.fortress) {
+      this.fortress.visible = false;
+    }
     if (!boss || boss.hp <= 0) {
       if (this.bossRig) {
         this.scene.remove(this.bossRig.root);
         this.bossRig = null;
       }
-      for (const m of this.bossZoneMeshes) this.scene.remove(m);
-      this.bossZoneMeshes = [];
       return;
     }
 
@@ -780,39 +703,14 @@ export class BattleRenderer {
     const raise = boss.state === 'telegraph' ? -1.45 : boss.state === 'execute' ? 0.8 : Math.sin(sim.time * 3) * 0.2;
     r.rightArm.rotation.x += (raise - r.rightArm.rotation.x) * Math.min(1, dt * 10);
     r.leftArm.rotation.x = Math.sin(sim.time * 3 + 1.5) * 0.18;
-
-    // Clear and draw locked telegraph floor decals
-    for (const m of this.bossZoneMeshes) this.scene.remove(m);
-    this.bossZoneMeshes = [];
-
-    if (boss.state === 'telegraph' || boss.state === 'execute') {
-      const progress =
-        boss.state === 'execute'
-          ? 1
-          : 1 - Math.max(0, boss.stateTimer) / Math.max(0.1, boss.telegraphDuration);
-      for (const z of boss.lockedZones) {
-        const geo =
-          z.kind === 'circle'
-            ? new THREE.CircleGeometry(z.radius, 24)
-            : new THREE.PlaneGeometry(z.width, z.length);
-        const mat = new THREE.MeshBasicMaterial({
-          color: boss.state === 'execute' ? 0xffd046 : 0xff2b1f,
-          transparent: true,
-          opacity: 0.26 + progress * 0.42,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.rotation.x = -Math.PI * 0.5;
-        mesh.position.set(z.x, 0.08, z.z);
-        this.scene.add(mesh);
-        this.bossZoneMeshes.push(mesh);
-      }
-    }
   }
 
   dispose(): void {
     this.resizeObserver.disconnect();
+    this.fortress?.geometry.dispose();
+    this.fortress?.material.dispose();
+    this.attacks.dispose();
+    this.squad.dispose();
     this.propMgr.dispose();
     this.vfx.dispose();
     if (this.roadTex) this.roadTex.dispose();
