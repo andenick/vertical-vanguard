@@ -11,6 +11,7 @@ import {
 
 export interface BossStepContext {
   boss: BossState;
+  approachSpeed?: number;
   playerX: number;
   damagePlayer: (amount: number) => void;
   spawnBarrel: (x: number, z: number, hp: number, reward: BarrelEntity['reward']) => void;
@@ -229,7 +230,7 @@ export function stepBoss(ctx: BossStepContext): void {
   // Relentless forward pressure prevents stalling forever
   const marchSpeed =
     boss.state === 'approach'
-      ? 14.0
+      ? ctx.approachSpeed ?? 14.0
       : boss.kind === 'crimson_juggernaut'
         ? 0.65 + boss.phase * 0.14
         : 0.48 + boss.phase * 0.1;

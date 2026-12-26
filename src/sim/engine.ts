@@ -1,4 +1,5 @@
-import { BLITZ_START, FIRE_TEAM, blitzEncounter } from './blitz';
+import { Frontline, contactZ, SWING_SECONDS } from './frontline';
+import { BLITZ_START, FIRE_TEAM, GUARDS_PER_RALLY, RALLY_RECRUITS, blitzEncounter } from './blitz';
 import { advanceEnemy, applyAuras, profile, type Hostile } from './roster';
 import { rankFor } from './difficulty';
 import { getArmoryModifiers } from './armory';
@@ -82,6 +83,7 @@ export class GameSim {
   blitz = false;
   private bank = 0;
   private shellTimer = 0;
+  private readonly frontline = new Frontline();
   private rocketTimer = 0;
   private escort?: Hostile;
   private escortPhase = 1;
@@ -121,6 +123,7 @@ export class GameSim {
   fireCooldown = 0;
 
   kills = 0;
+  guardsDefeated = 0;
   initialThreat = 0;
   remainingThreat = 0;
   goldEarned = 0;
@@ -173,7 +176,7 @@ export class GameSim {
     this.blitz = blitz;
     this.bank = 0;
     this.rocketTimer = .4;
-    this.shellTimer = 1.35;
+    this.shellTimer = 4.2;
     this.currentArmory = armory;
     this.pureMode = pureMode;
     const mods = getArmoryModifiers(armory, pureMode, blitz);
@@ -203,6 +206,7 @@ export class GameSim {
     this.overdriveTimer = 0;
     this.fireCooldown = 0.08;
     this.kills = 0;
+    this.guardsDefeated = 0;
     this.goldEarned = 0;
     this.stars = 0;
     this.wave = 1;
@@ -286,7 +290,7 @@ export class GameSim {
     this.wave = wave;
     if (this.blitz) {
       this.rank = Math.min(24, wave * 2);
-      this.shellTimer = 1.35;
+      this.shellTimer = 4.2;
     }
     this.biome = getEndlessBiome(wave);
     this.scrollSpeed = Math.min(8.2, 5.8 + (wave - 1) * 0.25);
@@ -351,6 +355,7 @@ export class GameSim {
       // Keep the previous salvo out of the next wave's spawn area.
       this.projectiles = [];
       this.hazards = [];
+      this.enemies = [];
       this.fireCooldown = this.heroFireCooldown = this.rocketTimer = .5;
     }
     this.enqueueEndlessWave(this.wave + 1, this.time + 0.5);
@@ -657,8 +662,12 @@ export class GameSim {
     if (e.hp <= 0) {
       e.dead = true;
       this.kills += 1;
+      if (this.blitz && e.kind === 'shield') {
+        this.guardsDefeated++;
+        if (this.guardsDefeated % GUARDS_PER_RALLY === 0) this.gainSoldiers(RALLY_RECRUITS);
+      }
       this.remainingThreat = Math.max(1, this.remainingThreat - 1);
-      this.overdriveCharge = Math.min(OVERDRIVE_CHARGE_MAX, this.overdriveCharge + (this.blitz ? (this.overdriveTimer > 0 ? 0 : .49) : 3.5));
+      this.overdriveCharge = Math.min(OVERDRIVE_CHARGE_MAX, this.overdriveCharge + (this.blitz ? (this.overdriveTimer > 0 ? 0 : .22) : 3.5));
       this.emit({ kind: 'enemy_kill', id: e.id, x: e.x, z: e.z, kindType: e.kind });
       if (talent === 'blast') this.triggerExplosion(e.x, e.z, 2.8, e.maxHp * 2.2);
       if (talent === 'split' && e.z < PLAYER_Z - 1) {
@@ -781,6 +790,7 @@ export class GameSim {
     if (this.pendingBoss && !this.bossSpawned && this.time >= this.pendingBoss.at) {
       this.bossSpawned = true;
       this.boss = createBoss(this.allocId(), this.pendingBoss);
+      if (this.blitz) this.boss.breachZ = -2;
       this.emit({
         kind: 'boss_spawn',
         kindType: this.boss.kind,
@@ -852,6 +862,12 @@ export class GameSim {
 
       if (Math.abs(b.z - PLAYER_Z) <= b.radius + 0.55) {
         if (Math.abs(b.x - this.playerX) <= b.radius + this.squadWidth * 0.35) {
+          // Dense waves can intercept every round aimed at a weapon.
+          // Driving into its lane still lets the front rank collect it.
+          if (this.blitz && b.reward.kind === 'weapon') {
+            this.damageBarrel(b, b.hp);
+            continue;
+          }
           b.consumed = true;
           if (b.reward.kind === 'explosive') {
             this.triggerExplosion(b.x, b.z, b.reward.radius, b.reward.damage);
@@ -965,11 +981,12 @@ export class GameSim {
     }
     this.projectiles = this.projectiles.filter((p) => p.alive);
 
-    // Move enemies (with subtle player X aggro steering for authentic kiting!)
+    const beforeContact = this.soldiers;
+    if (this.blitz) this.frontline.advance(this.enemies, this.playerX, this.formationWidth, this.soldiers, dt);
     for (const e of this.enemies) {
       if (e.dead) continue;
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt * 6);
-      advanceEnemy(e, this.playerX, dt);
+      if (!this.blitz || e.kind === 'neutral') advanceEnemy(e, this.playerX, dt);
       const unit = profile(e.kind);
       const shot = unit.shot;
       if (shot && e.z > -22 && e.z < -4) {
@@ -988,6 +1005,17 @@ export class GameSim {
             });
           }
         }
+      }
+
+      if (this.blitz && e.kind !== 'neutral') {
+        if (e.melee !== undefined && e.melee <= 0) {
+          e.melee += SWING_SECONDS;
+          if (unit.talent === 'drain' && !this.shieldActive) this.overdriveCharge = Math.max(0,this.overdriveCharge-8);
+          this.damagePlayer(e.damage);
+          this.emit({kind:'melee_hit', x:e.x, z:e.z, blocked:this.shieldActive});
+          if (this.status !== 'playing') return;
+        }
+        continue;
       }
 
       if (Math.abs(e.z - PLAYER_Z) <= e.radius + 0.5) {
@@ -1016,18 +1044,18 @@ export class GameSim {
     if (this.blitz && !this.boss) {
       this.shellTimer -= dt;
       const divided = this.dividers.some(d => d.zStart < PLAYER_Z + 1.2 &&
-        d.zEnd > PLAYER_Z - 1.2 - 1.4 * this.scrollSpeed);
+        d.zEnd > PLAYER_Z - 1.2 - 2.2 * this.scrollSpeed);
       if (this.shellTimer <= 0 && !divided && !this.hazards.length) {
         const pressure = (this.rank - 1) / 23;
         this.hazards.push({
           id: this.allocId(), source: 'artillery', zoneKind: 'circle',
           x: this.playerX, z: PLAYER_Z, radius: 1.75 + pressure * .28,
           launchX: this.playerX < 0 ? 5 : -5, launchZ: -18,
-          damage: Math.max(330 + this.rank * 8, this.fireTeams * BASE_SOLDIER_HP * .36),
-          telegraphDuration: 1.26 - pressure * .31,
+          damage: Math.max(95 + this.rank * 3, this.fireTeams * BASE_SOLDIER_HP * .13),
+          telegraphDuration: 2.1 - pressure * .24,
           elapsed: 0, exploded: false, width: 0, length: 0,
         });
-        this.shellTimer = 3.05 - pressure * .8;
+        this.shellTimer = 7.6 - pressure * .8;
       }
     }
 
@@ -1052,6 +1080,7 @@ export class GameSim {
     if (this.boss && this.boss.hp > 0) {
       stepBoss({
         boss: this.boss,
+        approachSpeed: this.blitz ? 7.8 : undefined,
         playerX: this.playerX,
         dt,
         damagePlayer: (amt) => this.damagePlayer(amt*this.shotScale*(this.blitz ? 10 + this.rank * .26 : 1)),
@@ -1074,7 +1103,7 @@ export class GameSim {
             id: this.allocId(),
             kind,
             x,
-            z,
+            z: this.blitz ? Math.min(contactZ(this.soldiers), z) : z,
             radius: 0.45,
             hp,
             maxHp: hp,
@@ -1095,7 +1124,7 @@ export class GameSim {
         this.spawnTimelineEvent({
           type: 'pack', at: this.time, kind: 'shield', count: 26, columns: 13,
           x: 0, spawnZ: Math.min(-7, this.boss.z + 2.8), spreadX: 8.4, spreadZ: 1.4,
-          hp: 14 + this.rank * 1.5, speed: 6.7, damage: 34, steerSpeed: .32,
+          hp: 14 + this.rank * 1.5, speed: 4.3, damage: 34, steerSpeed: .32,
         });
         this.initialThreat += 26;
         this.remainingThreat += 26;
@@ -1106,6 +1135,13 @@ export class GameSim {
       }
     }
 
+    // A casualty or rescue can reflow the entire formation during this tick.
+    if (this.blitz && this.soldiers !== beforeContact) {
+      const line = contactZ(this.soldiers);
+      for (const enemy of this.enemies) {
+        if (enemy.kind !== 'neutral') enemy.z = Math.min(line, enemy.z);
+      }
+    }
     void this.currentArmory;
   }
 
@@ -1129,6 +1165,7 @@ export class GameSim {
       weaponTier: this.weaponTier,
       weaponName: WEAPON_SPECS[this.weaponTier].name,
       kills: this.kills,
+      guardsDefeated: this.guardsDefeated,
       remainingThreat: this.remainingThreat,
       initialThreat: this.initialThreat,
       boss: this.boss ? { ...this.boss, lockedZones: [...this.boss.lockedZones] } : null,

@@ -1,3 +1,4 @@
+import { GUARDS_PER_RALLY, RALLY_RECRUITS } from '../sim/blitz';
 import { WEAPON_SPECS } from '../sim/weapons';
 import { Emblem } from './BattleIcons';
 import type { SimSnapshot } from '../sim/types';
@@ -13,6 +14,7 @@ interface HUDProps {
 }
 
 export function HUD({ blitz=true, snap, muted, onToggleMute, onPause, onOverdrive }: HUDProps) {
+  const guardProgress = snap.guardsDefeated % GUARDS_PER_RALLY;
   const isBoss = Boolean(snap.boss && snap.boss.hp > 0);
   const barCurrent = isBoss ? Math.ceil(snap.boss!.hp) : snap.remainingThreat;
   const barMax = isBoss ? Math.max(1, snap.boss!.maxHp) : Math.max(1, snap.initialThreat);
@@ -35,6 +37,13 @@ export function HUD({ blitz=true, snap, muted, onToggleMute, onPause, onOverdriv
         </div>
 
         <div className={`hud-threat-wrap ${isBoss ? 'is-boss' : ''}`} id="hud-threat-bar">
+          {blitz && !isBoss && (
+            <div className="rally-meter" aria-label={`${guardProgress} of ${GUARDS_PER_RALLY} shield guards defeated for ${RALLY_RECRUITS} reinforcements`}>
+              <Emblem name="classic" size={13}/> Guards {guardProgress}/{GUARDS_PER_RALLY}
+              <strong key={Math.floor(snap.guardsDefeated / GUARDS_PER_RALLY)}>+{RALLY_RECRUITS} <Emblem name="squad" size={13}/></strong>
+              <i style={{transform: `scaleX(${guardProgress / GUARDS_PER_RALLY})`}}/>
+            </div>
+          )}
           {isBoss && <span className="hud-boss-name">{snap.boss!.name}</span>}
           <div className="hud-skull-emblem" aria-hidden="true">
             <svg viewBox="0 0 36 36" width="30" height="30">

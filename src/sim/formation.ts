@@ -60,15 +60,25 @@ export function deployedWidth(count: number, playerX: number, divider: DividerEn
   return Math.max(.6, Math.floor(Math.min(target, 2 * clearance) * 20) / 20);
 }
 
+function files(visible: number) {
+  return Math.min(visible, visible > 420 ? 30 : visible > 360 ? 27 : visible > 300 ? 24 :
+    visible > 160 ? 20 : visible > 96 ? 16 : Math.max(1, Math.ceil(Math.sqrt(visible * 1.65))));
+}
+
+export function battalionFront(count: number) {
+  if (count <= 1) return 0;
+  const visible = Math.min(count, MAX_BLITZ_SOLDIERS);
+  const depth = Math.min(visible > 360 ? 6.15 : 5.55, (Math.ceil(visible / files(visible)) - 1) * .51);
+  return -Math.max(depth * .51, depth - 2.05);
+}
+
 function battalionSlots(count: number, width: number): FormationSlot[] {
   const visible = Math.min(count, MAX_BLITZ_SOLDIERS);
-  // Keep files stable through small losses. Partial rows always form at the rear.
-  const cols = Math.min(visible, visible > 300 ? 24 : visible > 160 ? 20 :
-    visible > 96 ? 16 : Math.max(1, Math.ceil(Math.sqrt(visible * 1.65))));
+  const cols = files(visible);
   const rows = Math.ceil(visible / cols);
   const dx = Math.min(.46, (width - .14) / cols);
-  const dz = Math.min(.51, 5.55 / Math.max(1, rows - 1));
-  const start = -Math.max((rows - 1) * dz * .51, (rows - 1) * dz - 2.05);
+  const dz = Math.min(.51, (visible > 360 ? 6.15 : 5.55) / Math.max(1, rows - 1));
+  const start = battalionFront(visible);
   const slots: FormationSlot[] = [];
   for (let i = 0; i < visible; i++) {
     const row = Math.floor(i / cols);

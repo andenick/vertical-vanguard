@@ -9,12 +9,12 @@ import { effectiveSquadCount, WEAPON_SPECS } from '../src/sim/weapons';
 
 describe('Battalions', () => {
   it('fills distinct ranks up to the mobile budget and preserves the Classic limit', () => {
-    for (const n of [0, 1, 60, 97, 161, 220, 300, 301, 360, 1200]) {
+    for (const n of [0, 1, 60, 97, 161, 220, 300, 301, 360, 421, 540, 1200]) {
       const w = deployedWidth(n, 0, null);
       const slots = computeFormationOffsets(n, w, true);
-      expect(slots.length).toBe(Math.min(360, n));
+      expect(slots.length).toBe(Math.min(540, n));
       expect(new Set(slots.map(s => s.ox + ',' + s.oz)).size).toBe(slots.length);
-      expect(slots.every(s => s.oz >= -3.501 && s.oz <= 2.051 && Math.abs(s.ox) < w / 2)).toBe(true);
+      expect(slots.every(s => s.oz >= -4.101 && s.oz <= 2.051 && Math.abs(s.ox) < w / 2)).toBe(true);
     }
     expect(computeFormationOffsets(220, 3)).toHaveLength(60);
   });

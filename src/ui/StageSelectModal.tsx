@@ -1,3 +1,4 @@
+import { GUARDS_PER_RALLY, RALLY_RECRUITS } from '../sim/blitz';
 import { BattleMode } from './BattleIcons';
 import { useEffect, useState } from 'react';
 import { CAMPAIGN_STAGES, getStageById } from '../data/stages';
@@ -63,7 +64,9 @@ export function StageSelectModal({blitz=true,onToggleBlitz,open,armory,pureMode,
           return <article key={kind}>
             <i style={{background:'#'+foe.color.toString(16).padStart(6,'0')}}/>
             <div><strong>{foe.name}</strong> {threats.has(kind)&&<small>IN CHAPTER</small>}
-              <p>{foe.hint}</p></div>
+              <p>{blitz && kind === 'shield'
+                ? `Break through the shield wall. Every ${GUARDS_PER_RALLY} guards you defeat brings ${RALLY_RECRUITS} new soldiers.`
+                : foe.hint}</p></div>
           </article>
         })}
       </section> : <>

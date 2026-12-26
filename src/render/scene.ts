@@ -320,6 +320,7 @@ export class BattleRenderer {
 
   processEvents(events: SimEvent[]): void {
     let hits = 0;
+    const clash = events.some(e => e.kind === 'melee_hit');
     for (const ev of events) {
       if (ev.kind === 'shot' && !ev.isHero) {
         this.squad.fire();
@@ -359,7 +360,10 @@ export class BattleRenderer {
         this.emitCallout(`${ev.name.toUpperCase()}!`, ev.x, ev.z - 1.5, '#ffe066');
       } else if (ev.kind === 'squad_gain' && ev.amount >= 3) {
         this.vfx.spawnUpgradeAura(ev.x, ev.z, 0x4de6ff);
-      } else if (ev.kind === 'squad_loss') {
+      } else if (ev.kind === 'melee_hit') {
+        this.vfx.spawnBurst(ev.x, .36, ev.z + .4, ev.blocked ? 0x55ecff : 0xff9c36, 5, 3.8, .54);
+        if (!ev.blocked) this.shakeMag = Math.max(this.shakeMag, .065);
+      } else if (ev.kind === 'squad_loss' && !clash) {
         this.shakeMag = Math.max(this.shakeMag, 0.25);
         this.vfx.spawnBurst(ev.x, 0.8, ev.z, 0xff3b3b, 9, 5.2, 0.8);
       } else if (ev.kind === 'boss_spawn') {
@@ -574,6 +578,12 @@ export class BattleRenderer {
           }),
         );
         pane.position.y = 1.25;
+        // Keep the reward readable through a packed column of helmets.
+        if (sim.blitz) {
+          pane.material.depthTest = false;
+          pane.material.depthWrite = false;
+          pane.renderOrder = 6;
+        }
 
         const postMat = new THREE.MeshStandardMaterial({ color: 0x3b3e44, roughness: 0.4, metalness: 0.7 });
         const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 2.6, 8), postMat);
@@ -592,6 +602,10 @@ export class BattleRenderer {
         (vis.pane.material as THREE.MeshBasicMaterial).needsUpdate = true;
       }
       const scalePop = g.hitFlash > 0 ? 1 + g.hitFlash * 0.08 : 1;
+      if (sim.blitz) {
+        // Fade the banner as the squad passes underneath.
+        (vis.pane.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.clamp(.92 - g.z * .18, .26, .92);
+      }
       vis.group.position.set(g.x, 0, g.z);
       vis.group.scale.set(scalePop, scalePop, 1);
     }

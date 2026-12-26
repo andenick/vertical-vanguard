@@ -8,7 +8,7 @@ export const FIXED_DT = 1 / 60;
 export const BASE_SOLDIER_HP = 20;
 export const MAX_RENDERED_SOLDIERS = 60;
 // Blitz adds a separate lightweight second pool behind the detailed front ranks.
-export const MAX_BLITZ_SOLDIERS = 360;
+export const MAX_BLITZ_SOLDIERS = 540;
 export const OVERDRIVE_CHARGE_MAX = 100;
 export const OVERDRIVE_DURATION = 3.2;
 
@@ -71,6 +71,8 @@ export interface DividerEntity {
 }
 
 export interface EnemyEntity {
+  /** Seconds to the next melee strike, only while in contact. */
+  melee?: number;
   warded?: boolean;
   rallied?: boolean;
   healing?: boolean;
@@ -275,6 +277,7 @@ export interface EndlessPerk {
 }
 
 export type SimEvent =
+  | { kind: 'melee_hit'; x: number; z: number; blocked: boolean }
   | { kind: 'shot'; tier: WeaponTier; count: number; isHero?: boolean }
   | { kind: 'barrel_hit'; id: number; x: number; z: number }
   | { kind: 'barrel_break'; id: number; x: number; z: number; reward: BarrelReward; label: string }
@@ -316,6 +319,7 @@ export interface SimSnapshot {
   weaponTier: WeaponTier;
   weaponName: string;
   kills: number;
+  guardsDefeated: number;
   remainingThreat: number;
   initialThreat: number;
   boss: BossState | null;

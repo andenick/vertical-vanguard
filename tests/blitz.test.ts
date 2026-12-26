@@ -20,11 +20,11 @@ describe('Blitz', () => {
   it('starts in contact with two interleaved gun banks and paired explosive rounds', () => {
     const sim = new GameSim();
     sim.startCampaignStage(CAMPAIGN_STAGES[0], armory, true, true);
-    expect(sim.enemies.length).toBe(195);
+    expect(sim.enemies.length).toBe(306);
     expect(sim.enemies.every(e => e.z >= -25 && e.z < 0)).toBe(true);
     expect(sim.soldiers).toBe(220);
     expect(sim.weaponTier).toBe(4);
-    expect(sim.scrollSpeed).toBeGreaterThan(1.65 * CAMPAIGN_STAGES[0].scrollSpeed);
+    expect(sim.scrollSpeed).toBeLessThan(6);
     sim.step();
     expect(sim.projectiles).toHaveLength(8);
     for (let i = 1; i < 12; i++) sim.step();
@@ -39,12 +39,12 @@ describe('Blitz', () => {
     const run = (dodge: boolean) => {
       const sim = new GameSim();
       sim.startCampaignStage(CAMPAIGN_STAGES[0], armory, true, true);
-      for (let i=0;i<84;i++) sim.step();
+      for (let i=0;i<254;i++) sim.step();
       const shell = sim.hazards.find(h => h.source === 'artillery')!;
       expect(shell.x).toBe(0);
-      expect(shell.telegraphDuration).toBeGreaterThan(1);
+      expect(shell.telegraphDuration).toBeGreaterThan(1.8);
       if (dodge) sim.setTargetX(3.2);
-      for (let i=0;i<80;i++) sim.step();
+      for (let i=0;i<130;i++) sim.step();
       expect(shell.x).toBe(0);
       expect(shell.exploded).toBe(true);
       return sim.soldiers;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {profile} from '../sim/roster';
 import type {EnemyEntity} from '../sim/types';
+import {SWING_SECONDS} from '../sim/frontline';
 import {ModelParts} from './geometry';
 
 type Gear=ReturnType<typeof profile>['gear'];
@@ -88,6 +89,23 @@ function pool(geometry:THREE.BufferGeometry,limit=220){
   return mesh;
 }
 
+// Rear ranks use two compact rigid batches, keeping detailed armor
+// and articulated weapons on the closest 220 soldiers.
+function reserves(gear: boolean) {
+  const p = new ModelParts();
+  if (gear) {
+    p.box(.27,.2,.13,0xda8953,0,.82,.13);
+    p.box(.34,.053,.115,bronze,0,.92,.17);
+    p.box(.26,.065,.075,iron,0,.846,.195);
+    p.add(new THREE.CylinderGeometry(.01,.07,.65,4,1,true).rotateX(.32),silver,.31,.88,.21);
+    for (const side of [-1,1]) p.box(.155,.32,.18,0x322633,side*.12,.16,side*.06);
+  } else {
+    p.add(new THREE.CylinderGeometry(.32,.22,.50,6,1,true),0xffffff,0,.55,0);
+    p.add(new THREE.SphereGeometry(.24,6,3,0,2*Math.PI,0,1.72),0xffffff,0,.93,0);
+  }
+  return p.build();
+}
+
 export class Legion {
   readonly group=new THREE.Group();
   // Keep one instance per visible combatant. One inexpensive ellipse under each
@@ -97,6 +115,8 @@ export class Legion {
     new THREE.MeshBasicMaterial({color:0x241022, opacity:.33, transparent:true, depthWrite:false}), 220,
   );
   private candidates: EnemyEntity[] = [];
+  private reserve=pool(reserves(false),260);
+  private reserveKit=pool(reserves(true),260);
   private body=pool(body());
   private helmet=pool(helmet());
   private legs=pool(boot(),440);
@@ -105,7 +125,7 @@ export class Legion {
   private hp=new THREE.InstancedMesh(new THREE.PlaneGeometry(.72,.09),new THREE.MeshBasicMaterial({color:0xef3732}),220);
   private temp=new THREE.Object3D();
   private tint=new THREE.Color();
-  private pools=[this.feet,this.body,this.helmet,this.legs,...this.weapons.values(),this.aura,this.hp];
+  private pools=[this.reserve,this.reserveKit,this.feet,this.body,this.helmet,this.legs,...this.weapons.values(),this.aura,this.hp];
   constructor(){
     this.feet.renderOrder = -2;
     this.body.material.emissive.setHex(0x160509);
@@ -128,21 +148,34 @@ export class Legion {
     }
     if(visible.length>this.body.instanceMatrix.count) {
       visible.sort((a,b)=>b.z-a.z);
-      visible.length=this.body.instanceMatrix.count;
+      visible.length=Math.min(visible.length, this.body.instanceMatrix.count + this.reserve.instanceMatrix.count);
     }
     // Leave room between shoulders in packed formations. Use one world
     // scale for each soldier so changes in crowd size never cause popping.
     for(const e of visible){
       const unit=profile(e.kind), s=.725*unit.size;
-      const stride=Math.sin(e.wobblePhase + idlePhase);
-      const y=.045*Math.abs(stride);
+      const timer = e.melee;
+      const engaged = timer !== undefined;
+      const strike = engaged ? Math.max(0, 1 - Math.min(timer, SWING_SECONDS - timer) / .19) : 0;
+      const stride = engaged ? 0 : Math.sin(e.wobblePhase + idlePhase);
+      const y = .045*Math.abs(stride);
+      if (this.body.count >= this.body.instanceMatrix.count) {
+        d.position.set(e.x, y, e.z);
+        d.rotation.set(.08,0,stride*.06);
+        d.scale.set(s,s*1.1,s);
+        d.updateMatrix();
+        this.reserve.setColorAt(this.reserve.count,this.tint.setHex(unit.color).multiplyScalar(1.4));
+        this.reserve.setMatrixAt(this.reserve.count++,d.matrix);
+        this.reserveKit.setMatrixAt(this.reserveKit.count++,d.matrix);
+        continue;
+      }
       d.position.set(e.x+.045,.022,e.z+.018);
       d.rotation.set(0,0,0);
       d.scale.set(s,1,.69*s);
       d.updateMatrix();
       this.feet.setMatrixAt(this.feet.count++,d.matrix);
       d.position.set(e.x,y,e.z);
-      d.rotation.set(.08,0,stride*.055);
+      d.rotation.set(.08 + strike*.22,0,stride*.055);
       d.scale.set(s,s*1.1,s);
       d.updateMatrix();
       this.body.setColorAt(this.body.count,this.tint.setHex(e.hitFlash>.25?0xffffff:unit.color).multiplyScalar(1.4));
@@ -151,7 +184,14 @@ export class Legion {
       const weapon=this.weapons.get(unit.gear)!;
       if(e.kind!=='neutral' && weapon.count<weapon.instanceMatrix.count) {
         // Pump swords and pikes with each stride while shields stay braced.
-        if (unit.gear==='blade' || unit.gear==='spear') {
+        if (engaged) {
+          // Brace, draw the weapon back, then lunge on the damage tick.
+          const guard = unit.gear === 'shield';
+          d.rotation.x = guard ? .07 + strike*.21 : -.22 + strike*.99;
+          d.position.z += guard ? strike*.22 : strike*.08;
+          d.position.y += strike * .12;
+          d.updateMatrix();
+        } else if (unit.gear==='blade' || unit.gear==='spear') {
           d.rotation.x += .17*stride;
           d.position.z -= .09*s*stride;
           d.updateMatrix();

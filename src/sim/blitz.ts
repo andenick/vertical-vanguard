@@ -7,6 +7,8 @@ interface Encounter {
 }
 
 export const BLITZ_START = 220;
+export const GUARDS_PER_RALLY = 20;
+export const RALLY_RECRUITS = 10;
 // Five soldiers share a stream of fire. Losses still remove individual bodies.
 export const FIRE_TEAM = 5;
 
@@ -14,31 +16,31 @@ export const FIRE_TEAM = 5;
 // then alternate full-width ranks with flanking detachments between objectives.
 export function blitzEncounter(encounter: Encounter, id: number, rank: number, start = 0, endless = false) {
   const pressure = (rank - 1) / 23;
-  const speed = 9.4 + pressure * 2.65;
+  const speed = 5.55 + pressure * .55;
   const flank = id % 2 ? -1 : 1;
   const events: StageTimelineEvent[] = [];
-  const haste = endless ? .58 : .64;
-  const at = (time: number) => start + (time - start) * haste;
+  const pace = endless ? 1 : 1.14;
+  const at = (time: number) => start + (time - start) * pace;
   const patterns = ['line', 'wedge', 'pincer', 'diagonal'] as const;
-  const hp = 4.1 + pressure * 4.6;
-  const damage = 14 + pressure * 15;
+  const hp = 6 + pressure * 5;
+  const damage = 16 + pressure * 4;
 
   // Attack from inside the camera frustum on frame one. Small spacing keeps
   // distinct files visible. Keep the first lines in their lanes for dodging.
-  for (let row = 0; row < 13; row++) {
-    const heavy = row > 2 && (row + id) % 5 === 0;
+  for (let row = 0; row < 18; row++) {
+    const heavy = row === 1 || row % 5 === 4;
     const kind = heavy ? 'shield' : (row + id) % 4 === 0 ? 'runner' : 'raider';
     events.push({
-      type: 'pack', kind, at: start, spawnZ: -4.2 - row * 1.38,
-      x: 0, count: 15, columns: 15, front: patterns[(id - 1) % 4], spreadX: 8.45, spreadZ: 0,
-      hp: hp * (heavy ? 1.85 : 1), damage: damage * (heavy ? 1.45 : 1),
-      speed: speed * .89, steerSpeed: .26 + pressure * .35,
+      type: 'pack', kind, at: start, spawnZ: -3.85 - row * 1.03,
+      x: 0, count: 17, columns: 17, front: patterns[(id - 1) % 4], spreadX: 8.45, spreadZ: 0,
+      hp: hp * (heavy ? 17 : 1), damage: damage * (heavy ? 1.15 : 1),
+      speed: 4.15 + pressure * .4, steerSpeed: .2,
     });
   }
   // The first choice is guaranteed to cross before the first authored barrel.
   events.push(
-    {type: 'gate', at: start, spawnZ: -25, pairId: 'blitz', x: 2.5 * flank, width: 4, op: 'add', value: 60},
-    {type: 'gate', at: start, spawnZ: -25, pairId: 'blitz', x: -2.5 * flank, width: 4, op: 'stat',
+    {type: 'gate', at: start, spawnZ: -26, pairId: 'blitz', x: 2.5 * flank, width: 4, op: 'add', value: 75},
+    {type: 'gate', at: start, spawnZ: -26, pairId: 'blitz', x: -2.5 * flank, width: 4, op: 'stat',
       value: 0, statType: id % 3 ? 'damage' : 'fireRate', statValue: id % 3 ? .35 : .28},
   );
 
@@ -53,7 +55,7 @@ export function blitzEncounter(encounter: Encounter, id: number, rank: number, s
         hp: Math.min(original.hp * 2.15, 62 * p.hp) + hp,
         damage: (original.damage ?? p.damage) * (1.4 + pressure * .65),
         spreadZ: Math.max(original.spreadZ, count / 5.5), steerSpeed: original.steerSpeed ?? p.turn,
-        speed: original.speed === undefined ? undefined : original.speed * 1.45,
+        speed: Math.min(5.4, original.speed ?? 4.7 * p.speed),
       });
     } else if (original.type === 'barrel') {
       const reward = original.reward;
@@ -63,7 +65,9 @@ export function blitzEncounter(encounter: Encounter, id: number, rank: number, s
           : reward.kind === 'soldiers' ? {kind: 'soldiers', amount: (reward.amount + 9) * FIRE_TEAM} : reward,
       });
     } else if (original.type === 'gate' && original.shootable) {
-      events.push({...original, at: time, maxGain: 70});
+      events.push({...original, at: time, maxGain: 100});
+    } else if (original.type === 'gate' && original.op === 'add' && original.value > 0) {
+      events.push({...original, at: time, value: original.value * FIRE_TEAM});
     } else {
       events.push({...original, at: time});
     }
@@ -85,28 +89,45 @@ export function blitzEncounter(encounter: Encounter, id: number, rank: number, s
     events.push({type: 'barrel', at: t, x: flank * 2.35, hp: 64 + rank * 2, reward: {kind: 'weapon', tier: 6}});
   }
 
-  // Blackwater's central assault crosses the bridge after two mortar locks.
-  // Provide a rescue lane before the multiplier instead of thinning the enemy.
-  if (!endless && id === 103) {
+  // Two late missions offer mid-road rescues before the shield columns meet.
+  if (!endless && (id === 103 || id === 106)) {
     events.push({type: 'pack', at: 1.55, kind: 'neutral', count: 10, x: 0, hp: 1,
-      value: 4, spreadX: 4.2, spreadZ: 2.3});
+      value: id === 106 ? 10 : 4, spreadX: 4.2, spreadZ: 2.3});
   }
 
   const bossAt = at(encounter.boss.at);
+  // Fill quiet stretches with alternating reinforcement lanes. Leave a
+  // readable interval between gates and keep the final choice before the boss.
+  const transit = 52 / speed;
+  let nextSide = -flank;
+  for (let t = start; t + transit < bossAt - 1; t += .5) {
+    if (events.some(e => e.type === 'gate' && Math.abs(e.at - t) < 2.6)) continue;
+    events.push({type: 'gate', at: t, x: nextSide * 2.6, width: 3.5, op: 'add', value: 65});
+    nextSide *= -1;
+    t += 5;
+  }
+
   // Place kegs just in front of the columns to reward cross-lane aim.
-  for (let wave = 0, t = start + .45; t < bossAt - 2; t += 2.15 - pressure * .32, wave++) {
+  for (let wave = 0, t = start + .45; t < bossAt - 4; t += 2.55 - pressure * .25, wave++) {
     const side = (wave % 2 ? -1 : 1) * flank;
     const broad = (wave + id) % 3 !== 2;
-    const columns = broad ? 15 : 8;
-    const rows = 8 + Math.floor(pressure * 2) + (wave % 2);
+    const columns = broad ? 17 : 11;
+    const rows = 10 + Math.floor(pressure * 2) + (wave % 2);
     events.push({
       type: 'pack', at: t, kind: broad ? 'raider' : 'runner', x: broad ? 0 : side * 2,
-      count: columns * rows, columns, front: patterns[(id + wave) % 4], spreadX: broad ? 8.45 : 4.3, spreadZ: (rows - 1) * 1.28,
-      speed: speed * (broad ? 1 : 1.12), steerSpeed: .85 + pressure * .7,
-      hp: hp * (1.9 + wave * .135), damage: damage * 1.35,
+      count: columns * rows, columns, front: patterns[(id + wave) % 4], spreadX: broad ? 8.45 : 5.3, spawnZ: -31, spreadZ: (rows - 1) * .98,
+      speed: (broad ? 4.6 : 4.9) + pressure * .45, steerSpeed: .34,
+      hp: hp * (3.2 + wave * .23), damage: damage * 1.35,
     });
+    // Two ranks of plated guards march just ahead of alternate columns.
+    if (wave % 2 === 0) {
+      events.push({type: 'pack', kind: 'shield', at: t, x: 0, spawnZ: -24.6,
+        count: 34, columns: 17, spreadX: 8.45, spreadZ: 1.15,
+        speed: 4.6 + pressure * .45, steerSpeed: .12,
+        hp: hp * (29 + wave * 2.5), damage: damage * 1.4});
+    }
     if (wave % 3 === 0 && !events.some(e => e.type === 'barrel' && Math.abs(e.at - t) < .75)) {
-      events.push({type: 'barrel', at: t, x: side * 2.4, hp: 18, spawnZ: -43,
+      events.push({type: 'barrel', at: t, x: side * 2.4, hp: 18, spawnZ: -35,
         reward: {kind: 'explosive', radius: 6.4, damage: 95}});
     }
   }

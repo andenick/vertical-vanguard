@@ -1,5 +1,6 @@
 import type { GameSim } from '../sim/engine';
-import type { SimEvent } from '../sim/types';
+import type { EnemyEntity, SimEvent } from '../sim/types';
+import {SWING_SECONDS} from '../sim/frontline';
 import {profile} from '../sim/roster';
 import { campaignPalette } from '../data/biomes';
 import {computeFormationOffsets} from '../sim/formation';
@@ -37,6 +38,7 @@ export class PortableRenderer {
   private readonly blasts = Array.from({ length: 6 }, () => ({ x: 0, z: 0, radius: 0, age: 1 }));
   private readonly reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private slots: ReturnType<typeof computeFormationOffsets> = [];
+  private candidates: EnemyEntity[] = [];
   private count = -1;
   private width = 0;
   private battalion = false;
@@ -126,15 +128,20 @@ export class PortableRenderer {
       rect(px-u*.26,py-u*.68,.52*u,.46*u,color);
       oval(px,py-.78*u,.26*u,.27*u,'#392a2a');oval(px,py-.85*u,.25*u,.23*u,color);oval(px-.065*u,py-.92*u,.12*u,.065*u,'#ffffff88');
     };
-    for(const g of s.gates){
-      const u=sc(g.z),x=X(g.x,g.z),y=Y(g.z);
-      for(const side of [-1,1])rect(x+side*g.width*u/2-2,y-u*2.2,4,u*2.2,'#372b29');
-      c.drawImage(getGateTexture(g.label,g.op==='mul'||g.op==='stat'||(g.op==='add'&&g.value>=0),g.op==='stat').image,x-u*g.width/2,y-2.1*u,g.width*u,u*2);
-    }
-    for(const e of s.enemies) {
-      if(e.z < -36 || e.z > 7 || e.dead) continue;
+    // Paint back to front, keeping the closest units during a surge.
+    const crowd = this.candidates;
+    crowd.length = 0;
+    for (const e of s.enemies) if (!e.dead && e.z >= -36 && e.z <= 7) crowd.push(e);
+    crowd.sort((a,b) => a.z - b.z);
+    for (let i=Math.max(0,crowd.length-480); i<crowd.length; i++) {
+      const e = crowd[i];
       const unit=profile(e.kind);
       const u=sc(e.z)*unit.size, px=X(e.x,e.z), py=Y(e.z);
+      if (e.melee !== undefined) {
+        const lunge = Math.max(0, 1 - Math.min(e.melee, SWING_SECONDS-e.melee) / .18);
+        rect(px-.05*u,py-.12*u,.10*u,(.24+.53*lunge)*u,'#fff3be');
+        if (lunge > .4) oval(px,py+.44*u,.20*u,.14*u,s.shieldActive ? '#5ce8ff' : '#ff9038');
+      }
       person(e.x,e.z,e.hitFlash > .3 ? '#ffe7ad' : hex(unit.color),unit.size);
       if(unit.gear==='shield'){
         oval(px,py-.4*u,u*.28,u*.27,'#efbb50');
@@ -143,6 +150,11 @@ export class PortableRenderer {
         rect(px+.21*u,py-1.4*u,.055*u,u*1.2,'#694127');
         oval(px+.23*u,py-1.4*u,.11*u,.13*u,unit.gear==='staff'?'#5affef':'#eeeeff');
       }
+    }
+    for(const g of s.gates){
+      const u=sc(g.z),x=X(g.x,g.z),y=Y(g.z);
+      for(const side of [-1,1])rect(x+side*g.width*u/2-2,y-u*2.2,4,u*2.2,'#372b29');
+      c.drawImage(getGateTexture(g.label,g.op==='mul'||g.op==='stat'||(g.op==='add'&&g.value>=0),g.op==='stat').image,x-u*g.width/2,y-2.1*u,g.width*u,u*2);
     }
     for(const b of s.barrels){
       if (Y(b.z) < 70) continue;
