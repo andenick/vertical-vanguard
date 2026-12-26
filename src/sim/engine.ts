@@ -1,11 +1,11 @@
-import { BLITZ_START, blitzEncounter } from './blitz';
+import { BLITZ_START, FIRE_TEAM, blitzEncounter } from './blitz';
 import { advanceEnemy, applyAuras, profile, type Hostile } from './roster';
 import { rankFor } from './difficulty';
 import { getArmoryModifiers } from './armory';
 import { createBoss, stepBoss } from './bosses';
 import { collectProjectileHits } from './collision';
 import { generateEndlessWave, getEndlessBiome, rollEndlessPerks } from './endless';
-import { clampPlayerX, computeSquadWidth, getActiveDivider } from './formation';
+import { clampPlayerX, computeSquadWidth, deployedWidth, getActiveDivider } from './formation';
 import {
   BASE_SOLDIER_HP,
   DESPAWN_Z,
@@ -146,6 +146,14 @@ export class GameSim {
   private events: SimEvent[] = [];
   private currentArmory: ArmoryState | null = null;
 
+  get formationWidth(): number {
+    return this.blitz ? deployedWidth(this.soldiers, this.playerX, getActiveDivider(this.dividers)) : this.squadWidth;
+  }
+
+  private get fireTeams(): number {
+    return this.blitz ? this.soldiers / FIRE_TEAM : this.soldiers;
+  }
+
   private allocId(): number {
     return this.nextEntityId++;
   }
@@ -161,14 +169,14 @@ export class GameSim {
     return out;
   }
 
-  private resetCommon(armory: ArmoryState, pureMode: boolean, blitz: boolean): void {
+  private resetCommon(armory: ArmoryState, pureMode: boolean, blitz: boolean) {
     this.blitz = blitz;
     this.bank = 0;
     this.rocketTimer = .4;
     this.shellTimer = 1.35;
     this.currentArmory = armory;
     this.pureMode = pureMode;
-    const mods = getArmoryModifiers(armory, pureMode);
+    const mods = getArmoryModifiers(armory, pureMode, blitz);
     this.rank = 1;
     this.shotScale = 1;
     this.escort = undefined;
@@ -182,7 +190,7 @@ export class GameSim {
     this.damageMult = mods.damageMult;
     this.gatePower = mods.gatePower;
     this.barrelMult = mods.barrelMult;
-    this.maxSoldierHp = Math.round(BASE_SOLDIER_HP * mods.armorMult);
+    this.maxSoldierHp = Math.round(BASE_SOLDIER_HP * mods.armorMult) / (blitz ? FIRE_TEAM : 1);
     this.frontHp = this.maxSoldierHp;
     this.heroActive = false;
     this.heroFireCooldown = 0;
@@ -219,10 +227,11 @@ export class GameSim {
       this.bonusPierce = 1;
       this.overdriveCharge = 35;
     }
+    return mods;
   }
 
   startCampaignStage(stage: StageConfig, armory: ArmoryState, pureMode = false, blitz = false): void {
-    this.resetCommon(armory, pureMode, blitz);
+    const mods = this.resetCommon(armory, pureMode, blitz);
     this.mode = 'campaign';
     this.stageId = stage.id;
     this.rank = stage.rank ?? rankFor(stage.id);
@@ -234,7 +243,6 @@ export class GameSim {
     this.parTimeSec = stage.parTimeSec;
     this.baseGoldReward = stage.goldReward;
 
-    const mods = getArmoryModifiers(armory, pureMode);
     this.soldiers = (blitz ? BLITZ_START : stage.startSoldiers) + mods.bonusSoldiers;
     if (blitz) {
       const battle = blitzEncounter(stage, stage.id, this.rank);
@@ -242,7 +250,7 @@ export class GameSim {
       this.parTimeSec = Math.round(battle.boss.at + 10 + this.rank * .24);
       stage = { ...stage, events: battle.events, boss: battle.boss };
     }
-    this.squadWidth = computeSquadWidth(this.soldiers);
+    this.squadWidth = computeSquadWidth(this.fireTeams);
 
     this.timeline = [...stage.events].sort((a, b) => a.at - b.at);
     this.pendingBoss = { ...stage.boss };
@@ -260,15 +268,14 @@ export class GameSim {
   }
 
   startEndless(armory: ArmoryState, blitz = false): void {
-    this.resetCommon(armory, false, blitz);
+    const mods = this.resetCommon(armory, false, blitz);
     this.mode = 'endless';
     this.stageId = 0;
     this.stageName = 'Endless Gauntlet';
     this.biome = getEndlessBiome(1);
     this.scrollSpeed = 6.0;
-    const mods = getArmoryModifiers(armory, false);
     this.soldiers = (blitz ? BLITZ_START : 2) + mods.bonusSoldiers;
-    this.squadWidth = computeSquadWidth(this.soldiers);
+    this.squadWidth = computeSquadWidth(this.fireTeams);
     this.timeline = [];
     this.enqueueEndlessWave(1, 0);
     this.status = 'playing';
@@ -284,7 +291,7 @@ export class GameSim {
     this.biome = getEndlessBiome(wave);
     this.scrollSpeed = Math.min(8.2, 5.8 + (wave - 1) * 0.25);
     const dps = computeSquadDps(
-      this.soldiers,
+      this.fireTeams,
       this.weaponTier,
       this.fireRateMult,
       this.damageMult,
@@ -340,6 +347,12 @@ export class GameSim {
         break;
     }
     this.draftOptions = [];
+    if (this.blitz) {
+      // Keep the previous salvo out of the next wave's spawn area.
+      this.projectiles = [];
+      this.hazards = [];
+      this.fireCooldown = this.heroFireCooldown = this.rocketTimer = .5;
+    }
     this.enqueueEndlessWave(this.wave + 1, this.time + 0.5);
     this.status = 'playing';
     if (this.blitz) this.spawnDueEvents();
@@ -603,7 +616,8 @@ export class GameSim {
             z: b.z,
           });
         } else {
-          this.damageMult *= 1.18;
+          this.damageMult *= this.blitz ? 1.35 : 1.18;
+          if (this.blitz) this.emit({kind: 'weapon_upgrade', tier: this.weaponTier, name: '+35% damage', x: b.x, z: b.z});
         }
       } else if (reward.kind === 'fireRate') {
         this.fireRateMult *= 1 + reward.bonus;
@@ -688,8 +702,8 @@ export class GameSim {
         this.status = 'victory';
         const underPar = this.time <= this.parTimeSec;
         const closePar = this.time <= this.parTimeSec * 1.3;
-        if (this.soldiers >= (this.blitz ? 50 : 10) && underPar) this.stars = 3;
-        else if (this.soldiers >= (this.blitz ? 18 : 4) || closePar) this.stars = 2;
+        if (this.soldiers >= (this.blitz ? 250 : 10) && underPar) this.stars = 3;
+        else if (this.soldiers >= (this.blitz ? 90 : 4) || closePar) this.stars = 2;
         else this.stars = 1;
         this.goldEarned = Math.round(this.baseGoldReward * (0.7 + this.stars * 0.25) + Math.round(this.kills * (this.blitz ? .15 : 1)));
         this.emit({ kind: 'victory', stars: this.stars, goldEarned: this.goldEarned });
@@ -703,13 +717,15 @@ export class GameSim {
 
   private fireVolley(): void {
     const spec = WEAPON_SPECS[this.weaponTier];
-    const nEff = effectiveSquadCount(this.soldiers);
+    const nEff = effectiveSquadCount(this.fireTeams);
     // Keep projectile entity count crisp and readable even with huge armies while preserving 100% exact DPS
     // Alternate interleaved half-volleys to make automatic fire continuous.
-    const visualStreams = Math.min(this.soldiers, this.blitz ? 16 : 8);
+    const visualStreams = Math.min(this.soldiers, this.blitz ? (this.weaponTier === 6 ? 6 : 16) : 8);
     const banks = this.blitz && visualStreams > 1 ? 2 : 1;
     const velocity = spec.speed * (this.blitz ? 1.35 : 1);
     const dmgScale = nEff / visualStreams;
+    const plasma = this.blitz && this.weaponTier === 5;
+    const siege = this.blitz && this.weaponTier === 6;
     const totalPellets = spec.pellets + (this.twinVolley ? 1 : 0);
     const spreadSpan = Math.min(this.squadWidth * 0.85, Math.max(0.15, (visualStreams - 1) * 0.48));
 
@@ -727,11 +743,11 @@ export class GameSim {
           prevZ: PLAYER_Z - 0.2,
           vx: (pSpread + jitter) * velocity,
           vz: -velocity,
-          damage: spec.damage * dmgScale * this.damageMult,
+          damage: spec.damage * dmgScale * this.damageMult * (plasma ? 1.4 : siege ? 1.8 : 1),
           gatePower: (this.gatePower * dmgScale) / Math.max(1, totalPellets),
           barrelMult: this.barrelMult,
-          pierceLeft: spec.pierce + this.bonusPierce,
-          splashRadius: spec.splash,
+          pierceLeft: spec.pierce + this.bonusPierce + (plasma ? 2 : 0),
+          splashRadius: siege ? 3.5 : spec.splash,
           tier: this.weaponTier,
           isHero: false,
           alive: true,
@@ -787,7 +803,7 @@ export class GameSim {
 
     // Move player toward targetX respecting active divider
     const activeDivider = getActiveDivider(this.dividers, PLAYER_Z);
-    const rawWidth = computeSquadWidth(this.soldiers);
+    const rawWidth = computeSquadWidth(this.fireTeams);
     const clamped = clampPlayerX(this.targetX, this.playerX, rawWidth, activeDivider);
     const moveAlpha = 1 - Math.exp(-26 * dt);
     const nextX = this.playerX + (clamped.x - this.playerX) * moveAlpha;
@@ -803,7 +819,7 @@ export class GameSim {
         g.x = g.baseX + Math.sin(this.time * g.slideFreq + g.slidePhase) * g.slideAmp;
       }
       if (Math.abs(g.z - PLAYER_Z) <= 0.58) {
-        const halfW = g.width * 0.5 + this.squadWidth * 0.2;
+        const halfW = g.width * 0.5 + (this.blitz && g.pairId ? 0 : this.squadWidth * 0.2);
         if (Math.abs(this.playerX - g.x) <= halfW) {
           g.consumed = true;
           // Paired-gate mutual exclusion: shatter sibling atomically on trigger
@@ -858,7 +874,8 @@ export class GameSim {
     if (this.fireCooldown <= 0 && this.soldiers > 0) {
       this.fireVolley();
       const banks = this.blitz && this.soldiers > 1 ? 2 : 1;
-      const interval = 1 / (spec.fireRate * this.fireRateMult * overdriveMult * banks);
+      const boost = this.blitz && this.weaponTier >= 5 ? 1.25 : 1;
+      const interval = 1 / (spec.fireRate * this.fireRateMult * overdriveMult * banks * boost);
       this.fireCooldown = this.blitz ? Math.max(0, this.fireCooldown + interval) : interval;
     }
 
@@ -870,8 +887,8 @@ export class GameSim {
         this.projectiles.push({
           id: this.allocId(), x: this.playerX + side * this.squadWidth * .33,
           z: PLAYER_Z - .65, prevZ: PLAYER_Z - .65, vx: side * 3.6, vz: -49,
-          damage: (14 + this.rank * .68) * this.damageMult, gatePower: 2,
-          barrelMult: this.barrelMult, pierceLeft: 1, splashRadius: 2,
+          damage: (19 + this.rank * .85) * this.damageMult, gatePower: 2,
+          barrelMult: this.barrelMult, pierceLeft: 1, splashRadius: 2.8,
           tier: 6, isHero: false, alive: true, hitIds: [],
         });
       }
@@ -1006,7 +1023,7 @@ export class GameSim {
           id: this.allocId(), source: 'artillery', zoneKind: 'circle',
           x: this.playerX, z: PLAYER_Z, radius: 1.75 + pressure * .28,
           launchX: this.playerX < 0 ? 5 : -5, launchZ: -18,
-          damage: Math.max(330 + this.rank * 8, this.soldiers * BASE_SOLDIER_HP * .36),
+          damage: Math.max(330 + this.rank * 8, this.fireTeams * BASE_SOLDIER_HP * .36),
           telegraphDuration: 1.26 - pressure * .31,
           elapsed: 0, exploded: false, width: 0, length: 0,
         });

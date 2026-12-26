@@ -1,11 +1,12 @@
-import { countryStrip, meadow } from './countryside';
+import { ModelParts } from './geometry';
+import { countryRow, meadow } from './countryside';
 import * as THREE from 'three';
 import type { BiomePalette } from '../data/biomes';
 import { ROAD_HALF_WIDTH } from '../sim/types';
 
 export class BiomePropManager {
   group = new THREE.Group();
-  private slots: Array<{ obj: THREE.Group; baseZ: number }> = [];
+  private slots: Array<{ obj: THREE.Mesh; baseZ: number; coreCount: number }> = [];
   private spanZ = 78;
   private startZ = -60;
   private foam?: THREE.InstancedMesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
@@ -58,59 +59,43 @@ export class BiomePropManager {
     const rowCount = 12;
     const stepZ = this.spanZ / rowCount;
 
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: .87, flatShading: biome.id !== 'bridge',
+    });
     for (let i = 0; i < rowCount; i++) {
-      const row = new THREE.Group();
       const baseZ = this.startZ + i * stepZ;
-
-      for (const side of [-1, 1]) {
-        const prop = this.createSideProp(biome, i, side);
-        row.add(prop);
-      }
-
+      const {geometry, coreCount} = biome.id === 'bridge' ? this.bridgeRow(biome, i) : countryRow(biome, i);
+      const row = new THREE.Mesh(geometry, material);
       row.position.z = baseZ;
+      row.receiveShadow = row.castShadow = true;
       this.group.add(row);
-      this.slots.push({ obj: row, baseZ });
+      this.slots.push({obj: row, baseZ, coreCount});
     }
   }
 
-  private createSideProp(biome: BiomePalette, idx: number, side: number): THREE.Group {
-    const g = new THREE.Group();
-    if (biome.id !== 'bridge') {
-      g.add(countryStrip(biome,idx,side));
-    } else {
-      // Classical Greco-Roman bridge columns & clipped hedges matching Play Store Shots 1-3
-      g.position.x = side * (ROAD_HALF_WIDTH + 1.1);
-      const pillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.32, 0.36, idx % 2 === 0 ? 2.8 : 1.8, 10),
-        new THREE.MeshStandardMaterial({ color: 0xe6e1d5, roughness: 0.55 }),
-      );
-      pillar.position.y = (idx % 2 === 0 ? 2.8 : 1.8) * 0.5;
-      pillar.castShadow = true;
-      const cap = new THREE.Mesh(
-        new THREE.BoxGeometry(0.92, 0.28, 0.92),
-        new THREE.MeshStandardMaterial({ color: 0xd0cbc0, roughness: 0.6 }),
-      );
-      cap.position.y = idx % 2 === 0 ? 2.9 : 1.9;
-      g.add(pillar, cap);
-
-      if (idx % 3 === 0) {
-        const hedge = new THREE.Mesh(
-          new THREE.BoxGeometry(1.1, 1.0, 2.6),
-          new THREE.MeshStandardMaterial({ color: biome.foliageA, roughness: 0.85 }),
-        );
-        hedge.position.set(side * 0.55, 0.5, 0);
-        g.add(hedge);
-      }
+  private bridgeRow(biome: BiomePalette, idx: number) {
+    const parts = new ModelParts();
+    const height = idx % 2 === 0 ? 2.8 : 1.8;
+    for (const side of [-1, 1]) {
+      const x = side * (ROAD_HALF_WIDTH + 1.1);
+      parts.add(new THREE.CylinderGeometry(.32,.36,height,10), 0xe6e1d5, x, height/2, 0);
+      parts.box(.92,.28,.92,0xd0cbc0,x,height+.1,0);
+      if (idx % 3 === 0) parts.box(1.1,1,2.6,biome.foliageA,x+side*.55,.5,0);
     }
-
-    return g;
+    const geometry = parts.build();
+    return {geometry, coreCount: geometry.index!.count};
   }
 
-  update(scrollDistance: number, time: number): void {
-    if(this.groundMesh?.material.map)this.groundMesh.material.map.offset.y=scrollDistance/10;
+  update(scrollDistance: number, time: number, aspect = 1): void {
+    if (this.groundMesh?.material.map) this.groundMesh.material.map.offset.y = scrollDistance / 10;
     for (const s of this.slots) {
       const z = this.startZ + ((s.baseZ - this.startZ + scrollDistance) % this.spanZ);
       s.obj.position.z = z;
+      // Avoid submitting both banks beyond the fog or behind the camera.
+      // Keep the complete horizon and all scenery on wide screens.
+      s.obj.visible = z > -56 && z < 17;
+      const count = aspect <= .62 && z > -12 ? s.coreCount : Infinity;
+      if (s.obj.geometry.drawRange.count !== count) s.obj.geometry.setDrawRange(0, count);
     }
     if (this.waterMesh && this.foam) {
       this.waterMesh.position.y = -1.6 + Math.sin(time * 2.0) * 0.08;
@@ -131,15 +116,17 @@ export class BiomePropManager {
 
   clear(): void {
     this.groundMesh?.material.map?.dispose();
-    this.group.traverse(obj=>{
-      if(obj instanceof THREE.Mesh){
-        obj.geometry.dispose();
-        obj.material.dispose();
+    const materials = new Set<THREE.Material>();
+    const meshes = new Set<THREE.BufferGeometry>();
+    this.group.traverse(obj => {
+      if (obj instanceof THREE.Mesh) {
+        meshes.add(obj.geometry);
+        materials.add(obj.material);
       }
     });
-    while (this.group.children.length > 0) {
-      this.group.remove(this.group.children[0]);
-    }
+    for (const mesh of meshes) mesh.dispose();
+    for (const material of materials) material.dispose();
+    this.group.clear();
     this.foam?.dispose();
 
     this.foam = undefined;

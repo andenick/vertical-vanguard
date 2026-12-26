@@ -2,6 +2,7 @@ import { Legion } from './legion';
 import * as THREE from 'three';
 import { campaignPalette, type BiomePalette } from '../data/biomes';
 import { AttackModels } from './attacks';
+import { AdaptiveQuality } from './performance';
 import { SquadModels } from './squad';
 import { formatBarrelLabel, type GameSim } from '../sim/engine';
 import {
@@ -85,6 +86,7 @@ export class BattleRenderer {
   private container: HTMLElement;
   private resizeObserver: ResizeObserver;
 
+  private quality: AdaptiveQuality;
   private sunLight: THREE.DirectionalLight;
   private ambientLight: THREE.AmbientLight;
   private hemiLight: THREE.HemisphereLight;
@@ -141,8 +143,9 @@ export class BattleRenderer {
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     const mobile = window.matchMedia('(pointer: coarse)').matches;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2));
-    this.renderer.shadowMap.enabled = true;
+    this.quality = new AdaptiveQuality(mobile, window.devicePixelRatio);
+    this.renderer.setPixelRatio(this.quality.pixelRatio);
+    this.renderer.shadowMap.enabled = this.quality.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -153,7 +156,7 @@ export class BattleRenderer {
     this.hemiLight = new THREE.HemisphereLight(0xdff1ff, 0x7c6244, 0.85);
     this.sunLight = new THREE.DirectionalLight(0xfff1cf, 1.55);
     this.sunLight.position.set(-16, 23, 12);
-    this.sunLight.castShadow = true;
+    this.sunLight.castShadow = this.quality.shadows;
     this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 75;
@@ -325,7 +328,10 @@ export class BattleRenderer {
       } else if (ev.kind === 'barrel_break') {
         this.vfx.spawnBurst(ev.x, 0.9, ev.z, 0xa86f38, 12, 6.2, 0.95);
         this.vfx.spawnUpgradeAura(ev.x, ev.z, ev.reward.kind === 'explosive' ? 0xff7722 : 0x38e2ff);
-        this.emitCallout(ev.label, ev.x, ev.z, ev.reward.kind === 'weapon' ? '#ffd84d' : '#6beeff');
+        const weapon = ev.reward.kind === 'weapon';
+        if (!weapon || !events.some(e => e.kind === 'weapon_upgrade' && e.x === ev.x && e.z === ev.z)) {
+          this.emitCallout(ev.label, ev.x, ev.z, weapon ? '#ffd84d' : '#6beeff');
+        }
         this.shakeMag = Math.max(this.shakeMag, 0.14);
       } else if (ev.kind === 'gate_flip') {
         this.vfx.spawnUpgradeAura(ev.x, ev.z, 0x3de0ff);
@@ -347,7 +353,7 @@ export class BattleRenderer {
         this.vfx.spawnBurst(ev.x, 0.65, ev.z, ev.kindType === 'shield' ? 0x6f7a88 : 0xd63636, 7, 4.8, 0.78);
       } else if (ev.kind === 'explosion') {
         this.vfx.spawnExplosion(ev.x, ev.z, ev.radius);
-        this.shakeMag = Math.max(this.shakeMag, ev.radius <= 2.3 ? .07 : .28 * Math.min(1.4, ev.intensity));
+        this.shakeMag = Math.max(this.shakeMag, ev.radius <= 3.5 ? .07 : .28 * Math.min(1.4, ev.intensity));
       } else if (ev.kind === 'weapon_upgrade') {
         this.vfx.spawnUpgradeAura(ev.x, ev.z, 0xffd24d);
         this.emitCallout(`${ev.name.toUpperCase()}!`, ev.x, ev.z - 1.5, '#ffe066');
@@ -378,7 +384,13 @@ export class BattleRenderer {
     }
   }
 
-  render(sim: GameSim, dt: number, isTitleAttract = false): void {
+  render(sim: GameSim, dt: number, isTitleAttract = false, frameDt = dt, active = false): void {
+    if (this.quality.sample(frameDt, active)) {
+      if (this.renderer.getPixelRatio() !== this.quality.pixelRatio) {
+        this.renderer.setPixelRatio(this.quality.pixelRatio);
+      }
+      this.renderer.shadowMap.enabled = this.sunLight.castShadow = this.quality.shadows;
+    }
     this.applyBiome(sim.biome,sim.stageId);
 
     const scrollDelta = sim.scrollDistance - this.lastScrollDist;
@@ -388,7 +400,7 @@ export class BattleRenderer {
     if (this.roadTex) {
       this.roadTex.offset.y = (sim.scrollDistance * 0.095) % 1;
     }
-    this.propMgr.update(sim.scrollDistance, sim.time);
+    this.propMgr.update(sim.scrollDistance, sim.time, this.camera.aspect);
     this.vfx.update(dt, scrollDelta);
 
     // Camera framing + attract sway + micro shake
@@ -429,13 +441,13 @@ export class BattleRenderer {
       (this.squadBadge.material as THREE.SpriteMaterial).map = getNumberBadgeTexture(badgeText, 'squad');
       (this.squadBadge.material as THREE.SpriteMaterial).needsUpdate = true;
     }
-    this.squadBadge.visible = sim.soldiers > 0;
-    const rear = !title && sim.blitz && this.roomBehindSquad;
+    const rear = title || (sim.blitz && this.roomBehindSquad);
+    this.squadBadge.visible = sim.soldiers > 0 && (rear || !sim.blitz);
     this.squadBadge.position.set(badgeX, rear ? .32 : 2.85, z + (rear ? 2.8 : -.4));
     this.squadBadge.scale.set(rear ? 1.24 : 1.5, rear ? .74 : .9, 1);
 
     // Frontline green squad health bar (matches App Store Shots 7-8)
-    this.squadHpBg.visible = sim.soldiers > 0;
+    this.squadHpBg.visible = this.squadBadge.visible;
     this.squadHpBg.position.set(badgeX, rear ? .31 : 2, z + (rear ? 3.25 : -.65));
     this.squadHpBg.scale.x = rear ? .82 : 1;
     const ratio = Math.max(0.04, Math.min(1, sim.frontHp / Math.max(1, sim.maxSoldierHp)));
@@ -445,7 +457,7 @@ export class BattleRenderer {
     this.shieldBubble.visible = sim.shieldActive && sim.soldiers > 0;
     if (this.shieldBubble.visible) {
       this.shieldBubble.position.set(sim.playerX, 0.8, PLAYER_Z);
-      const sc = Math.max(1.0, sim.squadWidth * 0.56);
+      const sc = Math.max(1.0, sim.formationWidth * 0.56);
       this.shieldBubble.scale.set(sc, 0.9, Math.min(2.0, sc * 0.85));
     }
 
@@ -458,11 +470,12 @@ export class BattleRenderer {
 
   private syncProjectiles(sim: GameSim): void {
     const projs = sim.projectiles;
-    const count = Math.min(projs.length, 360);
-    this.bulletPool.count = count;
-
-    for (let i = 0; i < count; i++) {
-      const p = projs[i];
+    // Start visible tracers at the front row. Keep close-range hits in the sim.
+    const front = sim.blitz ? PLAYER_Z + this.squad.frontOffset : Infinity;
+    let count = 0;
+    for (const p of projs) {
+      if (count >= 360) break;
+      if (!p.isHero && p.z > front) continue;
       const spec = WEAPON_SPECS[p.tier];
       this.dummy.position.set(p.x, 0.63, p.z);
       this.dummy.rotation.set(0, Math.atan2(p.vx, p.vz), 0);
@@ -471,9 +484,10 @@ export class BattleRenderer {
       const sz = (Math.hypot(p.vx, p.vz) / 52) * trail * (.67 + ((p.id*7) % 11)*.068);
       this.dummy.scale.set(sx, sx, sz);
       this.dummy.updateMatrix();
-      this.bulletPool.setMatrixAt(i, this.dummy.matrix);
-      this.bulletPool.setColorAt(i, this.tracerTint.setHex(p.isHero ? 0x70f3ff : spec.colorHex));
+      this.bulletPool.setMatrixAt(count, this.dummy.matrix);
+      this.bulletPool.setColorAt(count++, this.tracerTint.setHex(p.isHero ? 0x70f3ff : spec.colorHex));
     }
+    this.bulletPool.count = count;
     this.bulletPool.instanceMatrix.needsUpdate = true;
     if (this.bulletPool.instanceColor) this.bulletPool.instanceColor.needsUpdate = true;
   }

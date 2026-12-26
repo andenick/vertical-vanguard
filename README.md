@@ -1,6 +1,6 @@
 # Vertical Vanguard · The Thirteen Frontiers
 
-**Blitz** opens with 44 gunners and 195 charging enemies. Choose **Classic** for the original pace. See the [Blitz playbook and Kaizen report](docs/BLITZ.md).
+**Blitz** opens with 220 gunners and 195 charging enemies. Up to 360 friendly troops march on screen at once. Choose **Classic** for the original pace. See the [Blitz playbook and Kaizen report](docs/BLITZ.md).
 
 **Jump into the expansion** with **Stages → Explore new stages → 19**. See the [Kaizen plan and measured balance results](docs/KAIZEN.md).
 

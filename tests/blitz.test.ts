@@ -22,7 +22,7 @@ describe('Blitz', () => {
     sim.startCampaignStage(CAMPAIGN_STAGES[0], armory, true, true);
     expect(sim.enemies.length).toBe(195);
     expect(sim.enemies.every(e => e.z >= -25 && e.z < 0)).toBe(true);
-    expect(sim.soldiers).toBe(44);
+    expect(sim.soldiers).toBe(220);
     expect(sim.weaponTier).toBe(4);
     expect(sim.scrollSpeed).toBeGreaterThan(1.65 * CAMPAIGN_STAGES[0].scrollSpeed);
     sim.step();

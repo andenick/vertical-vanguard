@@ -1,5 +1,6 @@
 import {
   MAX_RENDERED_SOLDIERS,
+  MAX_BLITZ_SOLDIERS,
   PLAYER_Z,
   ROAD_HALF_WIDTH,
   type DividerEntity,
@@ -50,9 +51,43 @@ export function clampPlayerX(
   return { x, effectiveWidth };
 }
 
-export function computeFormationOffsets(count: number, squadWidth: number): FormationSlot[] {
+// The steering footprint is the tight core. The flanks fold inward near a
+// parapet or divider so the squad can use the same narrow lanes as Classic.
+export function deployedWidth(count: number, playerX: number, divider: DividerEntity | null): number {
+  const target = Math.min(5.8, 1.22 + Math.sqrt(count) * .265);
+  const clearance = Math.min(ROAD_HALF_WIDTH - Math.abs(playerX),
+    divider ? Math.abs(playerX - divider.x) - divider.halfWidth : Infinity);
+  return Math.max(.6, Math.floor(Math.min(target, 2 * clearance) * 20) / 20);
+}
+
+function battalionSlots(count: number, width: number): FormationSlot[] {
+  const visible = Math.min(count, MAX_BLITZ_SOLDIERS);
+  // Keep files stable through small losses. Partial rows always form at the rear.
+  const cols = Math.min(visible, visible > 300 ? 24 : visible > 160 ? 20 :
+    visible > 96 ? 16 : Math.max(1, Math.ceil(Math.sqrt(visible * 1.65))));
+  const rows = Math.ceil(visible / cols);
+  const dx = Math.min(.46, (width - .14) / cols);
+  const dz = Math.min(.51, 5.55 / Math.max(1, rows - 1));
+  const start = -Math.max((rows - 1) * dz * .51, (rows - 1) * dz - 2.05);
+  const slots: FormationSlot[] = [];
+  for (let i = 0; i < visible; i++) {
+    const row = Math.floor(i / cols);
+    const col = i % cols;
+    const inRow = Math.min(cols, visible - row * cols);
+    const officer = row < 2 && (col === 0 || col === inRow - 1);
+    slots.push({
+      ox: (col - (inRow - 1) / 2 + (inRow === 1 ? 0 : row % 2 === 0 ? -.10 : .10)) * dx,
+      oz: start + row * dz,
+      tier: officer ? 2 : row === 0 && col % 5 === 2 ? 1 : 0,
+    });
+  }
+  return slots;
+}
+
+export function computeFormationOffsets(count: number, squadWidth: number, blitz = false): FormationSlot[] {
   const n = Math.max(0, Math.floor(count));
   if (n === 0) return [];
+  if (blitz) return battalionSlots(n, squadWidth);
   const renderCount = Math.min(n, MAX_RENDERED_SOLDIERS);
   const slots: FormationSlot[] = [];
 

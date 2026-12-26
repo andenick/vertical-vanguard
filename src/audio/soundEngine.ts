@@ -7,6 +7,8 @@ export class SoundEngine {
   private limiter?: DynamicsCompressorNode;
   private report?: AudioBuffer;
   private debris?: AudioBuffer;
+  private detonation?: AudioBuffer;
+  private lastUpgradeMs = -Infinity;
   private lastBlastMs = -Infinity;
   private lastBreakMs = -Infinity;
   private lastLossMs = -Infinity;
@@ -45,6 +47,7 @@ export class SoundEngine {
         this.output.connect(ctx.destination);
         this.report = this.makeTransient(ctx, .065, .8);
         this.debris = this.makeTransient(ctx, .29, .16);
+        this.detonation = this.makeDetonation(ctx);
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
@@ -66,7 +69,28 @@ export class SoundEngine {
     return buffer;
   }
 
-  private noise(buffer: AudioBuffer | undefined, pitch: number, volume: number): void {
+  // A short crack opens into a lower, rougher pressure wave. Bake the
+  // terrain reflections into the same source so a volley needs no delay graph.
+  private makeDetonation(ctx: AudioContext): AudioBuffer {
+    const buffer = ctx.createBuffer(1, Math.ceil(.51 * ctx.sampleRate), ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    const alpha = 1 - Math.exp(-2 * Math.PI * 620 / ctx.sampleRate);
+    const echo = Math.round(.084 * ctx.sampleRate);
+    let low = 0;
+    for (let i = 0; i < data.length; i++) {
+      const t = i / ctx.sampleRate;
+      const white = Math.random() * 2 - 1;
+      low += (white - low) * alpha;
+      const crack = (white - low) * .72 * Math.exp(-t * 54);
+      const roar = low * 2.4 * Math.exp(-t * 9);
+      const reflections = i > echo ? data[i - echo] * .27 : 0;
+      const envelope = Math.min(1, t * 1150, (.51 - t) * 55);
+      data[i] = Math.tanh(crack + roar + reflections) * envelope;
+    }
+    return buffer;
+  }
+
+  private noise(buffer: AudioBuffer | undefined, pitch: number, volume: number, delay = 0): void {
     if (!buffer || !this.ctx || !this.limiter) return;
     const source = this.ctx.createBufferSource();
     const gain = this.ctx.createGain();
@@ -75,7 +99,7 @@ export class SoundEngine {
     source.playbackRate.value = pitch * (.96 + Math.random() * .08);
     source.connect(gain);
     gain.connect(this.limiter);
-    source.start();
+    source.start(this.ctx.currentTime + delay);
   }
 
   private playTone(
@@ -127,6 +151,7 @@ export class SoundEngine {
     const now = performance.now();
 
     let blast = 0;
+    let detonations = 0;
     for (const ev of events) {
       switch (ev.kind) {
         case 'shot':
@@ -172,6 +197,7 @@ export class SoundEngine {
           break;
         case 'explosion':
           blast = Math.max(blast, ev.intensity);
+          detonations++;
           break;
         case 'squad_loss':
           if (now - this.lastLossMs < 170) break;
@@ -180,9 +206,13 @@ export class SoundEngine {
           this.noise(this.debris, 1.4, .11);
           break;
         case 'weapon_upgrade':
-          this.playTone(440, 554, 0.12, 'triangle', 0.1);
-          this.playTone(554, 659, 0.14, 'triangle', 0.1, 0.07);
-          this.playTone(659, 880, 0.22, 'triangle', 0.12, 0.14);
+          if (now - this.lastUpgradeMs < 110) break;
+          this.lastUpgradeMs = now;
+          // The latch seats, then the capacitor charges up to the new tier.
+          this.noise(this.report, .7, .18);
+          this.noise(this.report, 1.5, .12, .061);
+          this.playTone(185, 68, .12, 'triangle', .12);
+          this.playTone(400, 820 + ev.tier * 120, .3, 'triangle', .13, .075);
           break;
         case 'boss_spawn':
           this.playTone(130, 110, 0.55, 'sawtooth', 0.14);
@@ -210,10 +240,11 @@ export class SoundEngine {
     // Mortar splash can trip dozens of sappers in the same frame.
     if (blast > 0 && now - this.lastBlastMs >= 95) {
       this.lastBlastMs = now;
-      const size = Math.min(1.2, blast);
-      this.noise(this.debris, 1.45 - size * .55, .36 * size);
-      this.playTone(210, 48, .21, 'triangle', .16 * size);
-      this.playTone(105, 35, .36, 'sine', .14 * size);
+      const size = Math.min(1.28, blast + Math.min(4, detonations - 1) * .045);
+      this.noise(this.detonation, 1.62 - size * .65, .41 * size);
+      // Keep the first thump in the audible range of small phone speakers.
+      this.playTone(310, 93, .24, 'triangle', .19 * size, .004);
+      this.playTone(132, 42, .38, 'sine', .15 * size, .022);
     }
   }
 }

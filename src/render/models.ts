@@ -28,6 +28,11 @@ export function buildRewardIconMesh(reward: BarrelReward): THREE.Group {
     parts.box(.28, .36, .09, brass, 0, .31, .86);
     parts.box(.35, .38, .6, tier >= 4 ? brass : steel, 0, .4, .1);
     parts.box(.19, .25, .18, navy, 0, .15, .13);
+    parts.box(.25, .075, .31, 0x392736, 0, .49, .59);
+    for (const side of [-1, 1]) {
+      parts.box(.04, .09, .44, navy, side * .18, .43, .1);
+      parts.box(.045, .055, .17, tier === 5 ? 0x29f8ff : ivory, side * .19, .43, .19);
+    }
     if (tier === 4) {
       for (let i = 0; i < 6; i++) {
         const angle = i * Math.PI / 3;
@@ -35,15 +40,39 @@ export function buildRewardIconMesh(reward: BarrelReward): THREE.Group {
       }
       barrel(.25, .1, navy, .42, -.81);
       barrel(.25, .1, brass, .42, -.36);
+      barrel(.21, .38, navy, .29, .1, .26);
+      for (let i = 0; i < 4; i++) {
+        barrel(.055, .28, brass, .1 + i * .1, .12, -.25);
+      }
+    } else if (tier === 6) {
+      // Wide open muzzle and two bright reserve shells on the carriage.
+      barrel(.26, .91, navy, .42, -.55);
+      barrel(.29, .17, steel, .42, -.33);
+      barrel(.31, .18, brass, .42, -.94);
+      barrel(.195, .028, 0x21151c, .42, -1.04);
+      for (const side of [-1, 1]) {
+        barrel(.111, .62, 0xe84a1a, .36, .1, side * .31);
+        barrel(.117, .09, brass, .36, .33, side * .31);
+        parts.add(new THREE.ConeGeometry(.11, .21, 8).rotateX(-Math.PI / 2), ivory, side * .31, .36, -.312);
+      }
+    } else if (tier === 5) {
+      // Exposed plasma core with two insulated rails and split focusing collar.
+      barrel(.13, .98, 0x26f3ff, .42, -.62);
+      for (const z of [-.31, -.56, -.81]) barrel(.18, .067, brass, .42, z);
+      for (const side of [-1, 1]) {
+        parts.box(.08, .15, .96, steel, side * .205, .42, -.56);
+        parts.box(.085, .16, .2, navy, side * .205, .42, -.94);
+      }
+      parts.box(.16, .13, .38, 0x26f3ff, 0, .62, .06);
     } else {
-      const radius = tier === 6 ? .235 : tier === 3 ? .16 : .108;
-      barrel(radius, .75, tier === 5 ? 0x26f3ff : navy, .42, -.48);
+      const radius = tier === 3 ? .16 : .108;
+      barrel(radius, .75, navy, .42, -.48);
       barrel(radius * 1.28, .13, brass, .42, -.78);
       barrel(radius * 1.22, .11, steel, .42, -.3);
-      if (tier === 5) parts.box(.16, .13, .38, 0x26f3ff, 0, .62, .06);
       if (tier === 2) barrel(.102, .42, navy, .68, .11);
     }
     group.rotation.y = 1.02;
+    group.scale.setScalar(tier >= 4 ? 1.27 : 1.12);
   } else if (reward.kind === 'fireRate') {
     for (const y of [.28, .68]) {
       for (const side of [-1, 1]) {

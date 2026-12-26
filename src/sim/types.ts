@@ -7,6 +7,8 @@ export const DESPAWN_Z = 9.0;
 export const FIXED_DT = 1 / 60;
 export const BASE_SOLDIER_HP = 20;
 export const MAX_RENDERED_SOLDIERS = 60;
+// Blitz adds a separate lightweight second pool behind the detailed front ranks.
+export const MAX_BLITZ_SOLDIERS = 360;
 export const OVERDRIVE_CHARGE_MAX = 100;
 export const OVERDRIVE_DURATION = 3.2;
 

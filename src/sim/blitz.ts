@@ -6,7 +6,9 @@ interface Encounter {
   boss: BossConfig;
 }
 
-export const BLITZ_START = 44;
+export const BLITZ_START = 220;
+// Five soldiers share a stream of fire. Losses still remove individual bodies.
+export const FIRE_TEAM = 5;
 
 // Keep the authored lane puzzles and specialists. Add a close-range vanguard,
 // then alternate full-width ranks with flanking detachments between objectives.
@@ -35,7 +37,7 @@ export function blitzEncounter(encounter: Encounter, id: number, rank: number, s
   }
   // The first choice is guaranteed to cross before the first authored barrel.
   events.push(
-    {type: 'gate', at: start, spawnZ: -25, pairId: 'blitz', x: 2.5 * flank, width: 4, op: 'add', value: 16},
+    {type: 'gate', at: start, spawnZ: -25, pairId: 'blitz', x: 2.5 * flank, width: 4, op: 'add', value: 60},
     {type: 'gate', at: start, spawnZ: -25, pairId: 'blitz', x: -2.5 * flank, width: 4, op: 'stat',
       value: 0, statType: id % 3 ? 'damage' : 'fireRate', statValue: id % 3 ? .35 : .28},
   );
@@ -58,13 +60,29 @@ export function blitzEncounter(encounter: Encounter, id: number, rank: number, s
       events.push({
         ...original, at: time, hp: Math.min(140, original.hp * 2 + 14),
         reward: reward.kind === 'weapon' ? {kind: 'weapon', tier: reward.tier === 6 ? 6 : 5}
-          : reward.kind === 'soldiers' ? {kind: 'soldiers', amount: reward.amount + 9} : reward,
+          : reward.kind === 'soldiers' ? {kind: 'soldiers', amount: (reward.amount + 9) * FIRE_TEAM} : reward,
       });
     } else if (original.type === 'gate' && original.shootable) {
-      events.push({...original, at: time, maxGain: 20});
+      events.push({...original, at: time, maxGain: 70});
     } else {
       events.push({...original, at: time});
     }
+  }
+
+  // Each mission offers both upgrades. Place the second crate between the
+  // original objectives to keep the strongest weapon attainable in Act I.
+  const weapons = events.filter(e => e.type === 'barrel' && e.reward.kind === 'weapon')
+    .sort((a,b) => a.at - b.at);
+  const first = weapons[0];
+  if (first?.type === 'barrel') first.reward = {kind: 'weapon', tier: 5};
+  const second = weapons[1];
+  if (second?.type === 'barrel') second.reward = {kind: 'weapon', tier: 6};
+  else {
+    const middle = at(encounter.boss.at) - start;
+    let t = start + middle * .53;
+    while (events.some(e => (e.type === 'gate' || e.type === 'barrel') && Math.abs(e.at-t) < .68)
+      && t < start + middle - 4) t += .35;
+    events.push({type: 'barrel', at: t, x: flank * 2.35, hp: 64 + rank * 2, reward: {kind: 'weapon', tier: 6}});
   }
 
   // Blackwater's central assault crosses the bridge after two mortar locks.
@@ -94,7 +112,7 @@ export function blitzEncounter(encounter: Encounter, id: number, rank: number, s
   }
   const boss = {...encounter.boss, at: bossAt, hp: Math.round(
     endless ? Math.max(4200, encounter.boss.hp * 1.3) :
-      6100 + 6100 * pressure + encounter.boss.hp * .65
+      9500 + 9300 * pressure + encounter.boss.hp * .82
   )};
   events.sort((a,b) => a.at-b.at);
   return {events, boss, speed};

@@ -1,3 +1,4 @@
+import { FIRE_TEAM } from './blitz';
 import { CAMPAIGN_SIZE } from './difficulty';
 import type { ArmoryState, ArmoryUpgrades } from './types';
 
@@ -10,7 +11,7 @@ export interface UpgradeDef {
   key: keyof ArmoryUpgrades;
   label: string;
   desc: string;
-  formatBonus: (rank: number) => string;
+  formatBonus: (rank: number, blitz?: boolean) => string;
 }
 
 export const ARMORY_UPGRADE_DEFS: UpgradeDef[] = [
@@ -18,25 +19,25 @@ export const ARMORY_UPGRADE_DEFS: UpgradeDef[] = [
     key: 'startSquad',
     label: 'Starting Squad',
     desc: 'Bonus riflemen deployed at stage start.',
-    formatBonus: (r) => `+${r} soldier${r === 1 ? '' : 's'}`,
+    formatBonus: (r, blitz) => blitz ? `+${r * FIRE_TEAM} soldiers` : `+${r} soldier${r === 1 ? '' : 's'}`,
   },
   {
     key: 'damage',
     label: 'Rifled Barrels',
     desc: 'Increases all weapon damage.',
-    formatBonus: (r) => `+${r * 10}% DMG`,
+    formatBonus: (r, blitz) => `+${r * (blitz ? 16 : 10)}% DMG`,
   },
   {
     key: 'fireRate',
     label: 'Trigger Discipline',
     desc: 'Increases squad attack speed.',
-    formatBonus: (r) => `+${r * 8}% ROF`,
+    formatBonus: (r, blitz) => `+${r * (blitz ? 12 : 8)}% ROF`,
   },
   {
     key: 'gatePower',
     label: 'Gate Breaker',
     desc: 'Red gates flip faster per bullet hit.',
-    formatBonus: (r) => `+${1 + r * 0.4} / hit`.replace('.0', ''),
+    formatBonus: (r) => `+${(10 + r * 4) / 10} / hit`,
   },
   {
     key: 'barrelBreaker',
@@ -91,7 +92,7 @@ export function purchaseUpgrade(state: ArmoryState, key: keyof ArmoryUpgrades): 
   };
 }
 
-export function getArmoryModifiers(armory: ArmoryState, pureMode: boolean) {
+export function getArmoryModifiers(armory: ArmoryState, pureMode: boolean, blitz = false) {
   if (pureMode) {
     return {
       bonusSoldiers: 0,
@@ -104,9 +105,9 @@ export function getArmoryModifiers(armory: ArmoryState, pureMode: boolean) {
   }
   const u = armory.upgrades;
   return {
-    bonusSoldiers: u.startSquad,
-    damageMult: 1 + u.damage * 0.1,
-    fireRateMult: 1 + u.fireRate * 0.08,
+    bonusSoldiers: u.startSquad * (blitz ? FIRE_TEAM : 1),
+    damageMult: 1 + u.damage * (blitz ? .16 : .1),
+    fireRateMult: 1 + u.fireRate * (blitz ? .12 : .08),
     gatePower: 1 + u.gatePower * 0.4,
     barrelMult: 1 + u.barrelBreaker * 0.15,
     armorMult: 1 + u.armor * 0.15,

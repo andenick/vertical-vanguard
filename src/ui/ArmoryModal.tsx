@@ -4,12 +4,13 @@ import { ModalDialog } from './ModalDialog';
 
 interface ArmoryModalProps {
   open: boolean;
+  blitz: boolean;
   armory: ArmoryState;
   onBuy: (key: keyof ArmoryUpgrades) => void;
   onClose: () => void;
 }
 
-export function ArmoryModal({ open, armory, onBuy, onClose }: ArmoryModalProps) {
+export function ArmoryModal({ open, blitz, armory, onBuy, onClose }: ArmoryModalProps) {
   return (
     <ModalDialog open={open} onClose={onClose} titleId="armory-modal-title" dismissible className="modal-wide">
       <div className="modal-header">
@@ -25,7 +26,7 @@ export function ArmoryModal({ open, armory, onBuy, onClose }: ArmoryModalProps) 
         </div>
       </div>
 
-      <p className="modal-lead">Spend battle gold to strengthen your squad.</p>
+      <p className="modal-lead">{blitz ? 'Blitz' : 'Classic'} bonuses · Ranks carry over between modes.</p>
 
       <div className="armory-list">
         {ARMORY_UPGRADE_DEFS.map((def) => {
@@ -45,7 +46,10 @@ export function ArmoryModal({ open, armory, onBuy, onClose }: ArmoryModalProps) 
                   {Array.from({ length: MAX_UPGRADE_RANK }).map((_, idx) => (
                     <span key={idx} className={`pip ${idx < rank ? 'is-filled' : ''}`} />
                   ))}
-                  <span className="armory-bonus" key={rank}>{def.formatBonus(rank)}</span>
+                </div>
+                <div className="armory-bonus" key={rank}>
+                  {rank > 0 && def.formatBonus(rank, blitz)}
+                  {!maxed && <span>{rank > 0 ? ' → ' : 'Next '}{def.formatBonus(rank + 1, blitz)}</span>}
                 </div>
               </div>
 
@@ -53,7 +57,7 @@ export function ArmoryModal({ open, armory, onBuy, onClose }: ArmoryModalProps) 
                 id={`btn-upgrade-${def.key}`}
                 type="button"
                 className={`armory-buy-btn ${maxed ? 'is-maxed' : canAfford ? 'is-ready' : 'is-poor'}`}
-                aria-label={maxed ? def.label + ' fully upgraded' : `Upgrade ${def.label} to ${def.formatBonus(rank + 1)} for ${cost} gold`}
+                aria-label={maxed ? def.label + ' fully upgraded' : `Upgrade ${def.label} to ${def.formatBonus(rank + 1, blitz)} for ${cost} gold`}
                 disabled={maxed || !canAfford}
                 onClick={() => onBuy(def.key)}
               >

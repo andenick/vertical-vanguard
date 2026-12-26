@@ -41,27 +41,40 @@ function equipment(gear:Gear) {
 
 function body() {
   const p=new ModelParts();
-  p.add(new THREE.CylinderGeometry(.249,.185,.46,8).scale(1,1,.81),0xffffff,0,.55,0);
-  p.add(new THREE.CylinderGeometry(.19,.26,.18,8),0xd7ced4,0,.29,0);
+  p.add(new THREE.CylinderGeometry(.249,.185,.46,8,1,true).scale(1,1,.81),0xffffff,0,.55,0);
+  p.add(new THREE.CylinderGeometry(.19,.26,.18,8,1,true),0xd7ced4,0,.29,0);
   for(const side of [-1,1]){
     p.add(new THREE.IcosahedronGeometry(.166),0xfff6e8,.23*side,.685,0);
-    p.box(.145,.27,.15,0xc1bec6,.28*side,.53,.078);
+    p.add(new THREE.CylinderGeometry(.083,.074,.29,5,1,true).rotateX(-.55),
+      0xc1bec6,.28*side,.53,.092);
   }
   p.add(new THREE.SphereGeometry(.238,8,4,0,2*Math.PI,0,1.69),0xffffff,0,.94,0);
   return p.build();
 }
 function helmet() {
   const p=new ModelParts();
-  p.add(new THREE.CylinderGeometry(.177,.172,.245,9),iron,0,.855,0);
-  p.add(new THREE.CylinderGeometry(.235,.23,.056,10),bronze,0,.949,0);
-  p.box(.27,.071,.11,0x160d12,0,.86,.145);
-  p.box(.05,.17,.085,silver,0,.867,.184);
-  p.box(.245,.032,.04,0xffc047,0,.862,.197);
-  p.box(.073,.13,.32,bronze,0,1.137,-.025);
-  p.box(.11,.07,.16,bronze,-.21,.79,0);
-  p.box(.11,.07,.16,bronze,.21,.79,0);
-  p.add(new THREE.CylinderGeometry(.219,.23,.094,8),iron,0,.367,0);
+  // Open cheek guards, nose bar and a leather cross-belt. Keep the small
+  // facial details in the same metal/skin batch across every enemy class.
+  p.add(new THREE.CylinderGeometry(.168,.134,.254,8,1,true),0xd88f63,0,.838,.033);
+  p.add(new THREE.CylinderGeometry(.235,.23,.056,9,1,true),bronze,0,.949,0);
+  p.box(.267,.05,.066,0x231319,0,.87,.154);
+  p.box(.044,.144,.056,silver,0,.863,.194);
+  p.box(.122,.025,.046,0x5c2d22,0,.79,.165);
+  p.box(.067,.136,.32,bronze,0,1.137,-.025);
+  for (const side of [-1,1]) {
+    p.add(new THREE.BoxGeometry(.074,.195,.132).rotateZ(-side*.21),iron,side*.15,.84,.116);
+    p.add(new THREE.BoxGeometry(.125,.106,.126).rotateX(.3),0xb9724c,side*.28,.43,.179);
+  }
+  p.add(new THREE.BoxGeometry(.062,.46,.04).rotateZ(-.72),0x643623,0,.562,.199);
+  p.add(new THREE.CylinderGeometry(.219,.23,.094,8,1,true),iron,0,.367,0);
   p.box(.13,.09,.09,bronze,0,.376,.19);
+  return p.build();
+}
+
+function boot() {
+  const p = new ModelParts();
+  p.add(new THREE.CylinderGeometry(.092,.075,.28,5,1,true),0x323143,0,-.113,0);
+  p.box(.151,.107,.23,0x372524,0,-.237,.035);
   return p.build();
 }
 
@@ -86,7 +99,7 @@ export class Legion {
   private candidates: EnemyEntity[] = [];
   private body=pool(body());
   private helmet=pool(helmet());
-  private legs=pool(new THREE.BoxGeometry(.15,.34,.19).translate(0,-.14,0),440);
+  private legs=pool(boot(),440);
   private weapons=new Map(gears.map(g=>[g,pool(equipment(g),g==='shield'?80:220)]));
   private aura=new THREE.InstancedMesh(new THREE.RingGeometry(.55,.64,16).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial(),220);
   private hp=new THREE.InstancedMesh(new THREE.PlaneGeometry(.72,.09),new THREE.MeshBasicMaterial({color:0xef3732}),220);
@@ -96,7 +109,6 @@ export class Legion {
   constructor(){
     this.feet.renderOrder = -2;
     this.body.material.emissive.setHex(0x160509);
-    this.legs.material.color.setHex(0x352a2a);
     for(const mesh of this.pools) {
       mesh.frustumCulled=false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

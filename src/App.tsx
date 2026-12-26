@@ -6,6 +6,7 @@ import { CAMPAIGN_STAGES, getStageById } from './data/stages';
 import { InputController } from './input/controller';
 import { BattleRenderer, type FloatingCallout } from './render/scene';
 import { loadArmoryState, purchaseUpgrade, saveArmoryState } from './sim/armory';
+import { BLITZ_START } from './sim/blitz';
 import { GameSim } from './sim/engine';
 import { FIXED_DT, type ArmoryState, type ArmoryUpgrades, type SimSnapshot } from './sim/types';
 import { ArmoryModal } from './ui/ArmoryModal';
@@ -66,7 +67,7 @@ export function App() {
     const sim = simRef.current;
     const demoStage = getStageById(1);
     sim.startCampaignStage(demoStage, armoryRef.current, true);
-    sim.soldiers = 44;
+    sim.soldiers = BLITZ_START;
     sim.squadWidth = 3.1;
     sim.weaponTier = 4;
     sim.status = 'idle';
@@ -135,7 +136,8 @@ export function App() {
 
     const tick = (now: number) => {
       rafId = requestAnimationFrame(tick);
-      const rawDt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+      const frameDt = Math.max(0, (now - lastTime) / 1000);
+      const rawDt = Math.min(0.05, frameDt);
       lastTime = now;
 
       const sim = simRef.current;
@@ -163,7 +165,9 @@ export function App() {
         }
       }
 
-      renderer.render(sim, rawDt, screenRef.current === 'title');
+      const title = screenRef.current === 'title';
+      if (renderer instanceof BattleRenderer) renderer.render(sim, rawDt, title, frameDt, isPlaying && !document.hidden);
+      else renderer.render(sim, rawDt, title);
 
       if (now - lastHudPush > 65 || sim.status === 'victory' || sim.status === 'defeat' || sim.status === 'card_draft') {
         lastHudPush = now;
@@ -353,6 +357,7 @@ export function App() {
 
       <ArmoryModal
         open={armoryOpen}
+        blitz={blitz}
         armory={armory}
         onBuy={handleBuyUpgrade}
         onClose={() => setArmoryOpen(false)}
