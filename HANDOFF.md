@@ -1,5 +1,7 @@
 # HANDOFF.md — V1 Verified Baseline, Learnings Log & Astra Continuation Roadmap
 
+> **Current release** • [Blitz March handoff](docs/MARCH_HANDOFF.md) covers the 118-stage build, 279 tests and the updated restart prompt. The original V1 record follows.
+
 **Date:** 2026-12-26  
 **Project Name:** Vertical Vanguard (renamed from internal working title *Total Vanguard* before V1 GitHub publish)  
 **Repository:** `https://github.com/andenick/vertical-vanguard`  

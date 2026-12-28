@@ -1,5 +1,7 @@
 # Vertical Vanguard · The Thirteen Frontiers
 
+[Current handoff and release checks](docs/MARCH_HANDOFF.md) · Branch `astra/long-campaign`
+
 **Blitz** opens with 220 gunners and 306 marching enemies. Defeat 20 shield guards to rally 10 more soldiers. Up to 540 allies and 480 enemies can fight on screen. Choose **Classic** for the original pace. See the [Blitz playbook and Kaizen report](docs/BLITZ.md).
 
 **Jump into the expansion** with **Stages → Explore new stages → 19**. See the [Kaizen plan and measured balance results](docs/KAIZEN.md).
@@ -42,8 +44,8 @@ A standalone 3D vertical-scrolling tactical lane battle and upgrade game inspire
 ```bash
 bun install        # or: npm install
 npm run dev        # Vite dev server at http://localhost:5173
-npm test           # 260 tests including 118 clears in each pace
-npm run audit:campaign  # Compare three routes on all 100 expansion stages
+npm test           # 279 tests including 118 clears in each pace
+npm run audit:campaign  # Compare three Classic routes on the 100 expansion stages
 npm run build      # TypeScript strict check + production bundle in dist/
 npm start          # Node.js static server serving dist/ at http://localhost:8080
 ```
