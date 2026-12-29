@@ -91,4 +91,16 @@ describe('Blitz front line', () => {
       expect(b.boss.at).toBeGreaterThan(stage.boss.at);
     }
   });
+
+  it('enlarges the opening recruit choice from Storm Crossing without changing Endless', () => {
+    for (const id of [1, 68, 69, 118]) {
+      for (const endless of [false, true]) {
+        const battle = blitzEncounter(CAMPAIGN_STAGES[id - 1], id, 24, 0, endless);
+        const pair = battle.events.filter(e => e.type === 'gate' && e.pairId === 'blitz');
+        expect(pair).toHaveLength(2);
+        expect(pair[0]).toMatchObject({op: 'add', value: !endless && id >= 69 ? 110 : 75});
+        expect(pair[1]).toMatchObject({op: 'stat'});
+      }
+    }
+  });
 });

@@ -11,6 +11,7 @@ export const MAX_RENDERED_SOLDIERS = 60;
 export const MAX_BLITZ_SOLDIERS = 540;
 export const OVERDRIVE_CHARGE_MAX = 100;
 export const OVERDRIVE_DURATION = 3.2;
+export const volleyDuration = (blitz: boolean) => blitz ? 1.85 : OVERDRIVE_DURATION;
 
 export type BiomeId = 'town' | 'forest' | 'bridge';
 export type WeaponTier = 1 | 2 | 3 | 4 | 5 | 6;
@@ -301,6 +302,10 @@ export type SimEvent =
   | { kind: 'defeat' };
 
 export interface SimSnapshot {
+  startingSoldiers: number;
+  peakSoldiers: number;
+  recruited: number;
+  volleys: number;
   rank: number;
   status: SimStatus;
   mode: GameMode;

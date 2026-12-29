@@ -1,6 +1,10 @@
 import { ModalDialog } from './ModalDialog';
+import { ArmyReport } from './ArmyReport';
+import type { SimSnapshot } from '../sim/types';
 
 interface PauseModalProps {
+  snap: SimSnapshot;
+  blitz: boolean;
   open: boolean;
   onResume: () => void;
   onRestart: () => void;
@@ -8,7 +12,7 @@ interface PauseModalProps {
   onTitle: () => void;
 }
 
-export function PauseModal({ open, onResume, onRestart, onOpenStages, onTitle }: PauseModalProps) {
+export function PauseModal({ open, snap, blitz, onResume, onRestart, onOpenStages, onTitle }: PauseModalProps) {
   return (
     <ModalDialog open={open} onClose={onResume} titleId="pause-modal-title" dismissible>
       <div className="modal-header">
@@ -17,6 +21,7 @@ export function PauseModal({ open, onResume, onRestart, onOpenStages, onTitle }:
           ✕
         </button>
       </div>
+      {open && <ArmyReport snap={snap} blitz={blitz}/>}
       <div className="pause-actions">
         <button id="btn-resume" type="button" className="btn-primary btn-lg" autoFocus onClick={onResume}>
           RESUME

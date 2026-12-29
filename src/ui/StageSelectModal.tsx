@@ -79,7 +79,7 @@ export function StageSelectModal({blitz=true,onToggleBlitz,open,armory,pureMode,
         <label className="pure-toggle-label">
           <input id="toggle-pure-mode" type="checkbox" checked={pureMode} onChange={onTogglePure}/>
           Pure Puzzle Mode
-          <small>Play any stage without Armory upgrades.</small>
+          <small>Any stage, no upgrades. Choices apply when you start.</small>
         </label>
         {chapter<3 && <button className="atlas-tab frontier" onClick={()=>{setChapter(3);if(!pureMode)onTogglePure()}}>
           Explore new stages 19–118 · Pure mode

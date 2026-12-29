@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "start": "node server.js",
     "test": "vitest run",
-    "audit:campaign": "vite-node tests/campaign-audit.ts"
+    "audit:campaign": "vite-node tests/campaign-audit.ts",
+    "audit:blitz": "vite-node tests/blitz-audit.ts"
   },
   "dependencies": {
     "react": "^19.0.0",

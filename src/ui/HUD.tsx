@@ -2,7 +2,7 @@ import { GUARDS_PER_RALLY, RALLY_RECRUITS } from '../sim/blitz';
 import { WEAPON_SPECS } from '../sim/weapons';
 import { Emblem } from './BattleIcons';
 import type { SimSnapshot } from '../sim/types';
-import { OVERDRIVE_CHARGE_MAX, OVERDRIVE_DURATION } from '../sim/types';
+import { MAX_BLITZ_SOLDIERS, OVERDRIVE_CHARGE_MAX, volleyDuration } from '../sim/types';
 
 interface HUDProps {
   blitz?: boolean;
@@ -20,7 +20,7 @@ export function HUD({ blitz=true, snap, muted, onToggleMute, onPause, onOverdriv
   const barMax = isBoss ? Math.max(1, snap.boss!.maxHp) : Math.max(1, snap.initialThreat);
   const barPct = Math.max(0, Math.min(100, (barCurrent / barMax) * 100));
   const odPct = Math.min(100, (snap.overdriveCharge / OVERDRIVE_CHARGE_MAX) * 100);
-  const activePct = Math.min(100, Math.max(0, 100 * snap.overdriveTimer / OVERDRIVE_DURATION));
+  const activePct = Math.min(100, Math.max(0, 100 * snap.overdriveTimer / volleyDuration(blitz)));
   const odReady = odPct >= 100 && !snap.overdriveActive;
 
   return (
@@ -109,7 +109,7 @@ export function HUD({ blitz=true, snap, muted, onToggleMute, onPause, onOverdriv
       <div className="hud-bottom-bar">
         <div className="squad-strip">
           {snap.shieldActive && <div className="hud-status-banner" id="hud-overdrive-banner">
-            {snap.overdriveActive ? `2× FIRE · ${snap.overdriveTimer.toFixed(1)}s` : 'SHIELD ACTIVE'}
+            {snap.overdriveActive ? `2× FIRE + SHIELD · ${snap.overdriveTimer.toFixed(1)}s` : 'SHIELD ACTIVE'}
           </div>}
           <div className="hud-sub-stats">
             <span className="hud-squad-pill" aria-label={`${snap.soldiers} soldiers`}>
@@ -123,6 +123,9 @@ export function HUD({ blitz=true, snap, muted, onToggleMute, onPause, onOverdriv
               {[1,2,3,4,5,6].map(k=><i key={k} className={k <= snap.weaponTier ? 'lit' : ''}/>)}
             </span>
           </div>
+          {blitz && snap.soldiers > MAX_BLITZ_SOLDIERS && (
+            <div className="reserve-count">{snap.soldiers - MAX_BLITZ_SOLDIERS} in reserve</div>
+          )}
         </div>
         <button
           id="btn-overdrive"
@@ -130,7 +133,7 @@ export function HUD({ blitz=true, snap, muted, onToggleMute, onPause, onOverdriv
           className={`overdrive-btn ${odReady ? 'is-ready' : ''} ${snap.overdriveActive ? 'is-active' : ''}`}
           onClick={onOverdrive}
           disabled={!odReady}
-          aria-label={snap.overdriveActive ? 'Overdrive active' : odReady ? 'Activate Overdrive barrage and shield' : `Overdrive charging ${Math.floor(odPct)} percent`}
+          aria-label={snap.overdriveActive ? 'Volley active' : odReady ? 'Activate Volley for double fire and a shield' : `Volley charging ${Math.floor(odPct)} percent`}
           style={{ '--od-pct': `${odPct}%`, '--active-pct': `${activePct}%` } as React.CSSProperties}
         >
           <span className="overdrive-inner">
@@ -139,6 +142,9 @@ export function HUD({ blitz=true, snap, muted, onToggleMute, onPause, onOverdriv
             <span className="overdrive-sub">VOLLEY</span>
           </span>
         </button>
+        {odReady && snap.volleys === 0 && (
+          <span className="volley-hint">2× fire + shield</span>
+        )}
       </div>
     </div>
   );

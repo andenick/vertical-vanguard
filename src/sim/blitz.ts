@@ -37,9 +37,11 @@ export function blitzEncounter(encounter: Encounter, id: number, rank: number, s
       speed: 4.15 + pressure * .4, steerSpeed: .2,
     });
   }
-  // The first choice is guaranteed to cross before the first authored barrel.
+  // From Storm Crossing onward, a larger column can survive the detour to
+  // the first weapon. Keep the displayed choice stable across rank overrides.
+  const recruits = !endless && id >= 69 ? 110 : 75;
   events.push(
-    {type: 'gate', at: start, spawnZ: -26, pairId: 'blitz', x: 2.5 * flank, width: 4, op: 'add', value: 75},
+    {type: 'gate', at: start, spawnZ: -26, pairId: 'blitz', x: 2.5 * flank, width: 4, op: 'add', value: recruits},
     {type: 'gate', at: start, spawnZ: -26, pairId: 'blitz', x: -2.5 * flank, width: 4, op: 'stat',
       value: 0, statType: id % 3 ? 'damage' : 'fireRate', statValue: id % 3 ? .35 : .28},
   );

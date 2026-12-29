@@ -35,7 +35,9 @@ export function ModalDialog({
 
     const handleClose = () => {
       dialog.returnValue = '';
-      if (dismissible && onClose) onClose();
+      // A parent can hide one dialog to show another. Only a user dismissal
+      // should run its action (notably Resume), never a delayed close event.
+      if (open && !dialog.open && dismissible && onClose) onClose();
     };
 
     const handleCancel = (e: Event) => {
@@ -76,7 +78,7 @@ export function ModalDialog({
         dialog.removeEventListener('pointerup', handlePointerUp);
       }
     };
-  }, [dismissible, onClose]);
+  }, [open, dismissible, onClose]);
 
   return (
     <dialog

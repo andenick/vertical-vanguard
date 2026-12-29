@@ -49,15 +49,21 @@ export class InputController {
     this.keys.clear();
   };
 
+  // Both cameras stop widening the road at a landscape aspect ratio.
+  // Keep the same distance per lane when a phone rotates.
+  private steeringWidth(rect: DOMRect): number {
+    return Math.max(1, Math.min(rect.width, rect.height * .62));
+  }
+
   private clientToRoadX(clientX: number): number {
     const rect = this.el.getBoundingClientRect();
-    const norm = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    const norm = 2 * (clientX - rect.left - rect.width / 2) / this.steeringWidth(rect);
     return Math.max(-ROAD_HALF_WIDTH, Math.min(ROAD_HALF_WIDTH, norm * (ROAD_HALF_WIDTH * 1.15)));
   }
 
   private onPointerDown = (e: PointerEvent): void => {
     this.cb.onUnlockAudio();
-    if (!this.active) return;
+    if (!this.active || this.dragging) return;
     if ((e.target as HTMLElement)?.closest('button')) return;
     this.dragging = true;
     this.pointerId = e.pointerId;
@@ -75,7 +81,7 @@ export class InputController {
     } else {
       const rect = this.el.getBoundingClientRect();
       const dxPx = e.clientX - this.dragStartClientX;
-      const worldPerPx = (ROAD_HALF_WIDTH * 2.15) / Math.max(180, rect.width);
+      const worldPerPx = (ROAD_HALF_WIDTH * 2.15) / this.steeringWidth(rect);
       const next = Math.max(-ROAD_HALF_WIDTH, Math.min(ROAD_HALF_WIDTH, this.dragStartPlayerX + dxPx * worldPerPx));
       this.cb.onMoveX(next);
     }

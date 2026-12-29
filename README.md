@@ -1,6 +1,8 @@
 # Vertical Vanguard · The Thirteen Frontiers
 
-[Current handoff and release checks](docs/MARCH_HANDOFF.md) · Branch `astra/long-campaign`
+[100-round Kaizen roadmap](docs/KAIZEN_100.md) · [Local field test](docs/FIELD_TEST.md) · [Version atlas](docs/VERSION_ATLAS.md) · [Research](docs/WEB_RESEARCH.md)
+
+**Field test.** Blitz Campaign now offers +110 recruits from Storm Crossing (Stage 69) onward. The opening choice remains +75 in earlier stages and Endless. Pause and Results summarize army growth, losses and Volleys. Use `npm run --silent audit:blitz -- --full` to compare all five steering routes. The [March handoff](docs/MARCH_HANDOFF.md) describes the earlier release on main.
 
 **Blitz** opens with 220 gunners and 306 marching enemies. Defeat 20 shield guards to rally 10 more soldiers. Up to 540 allies and 480 enemies can fight on screen. Choose **Classic** for the original pace. See the [Blitz playbook and Kaizen report](docs/BLITZ.md).
 

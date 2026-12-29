@@ -13,7 +13,7 @@ import {
   FIRE_RANGE_Z,
   FIXED_DT,
   OVERDRIVE_CHARGE_MAX,
-  OVERDRIVE_DURATION,
+  volleyDuration,
   PLAYER_Z,
   ROAD_HALF_WIDTH,
   SPAWN_Z,
@@ -102,6 +102,10 @@ export class GameSim {
   targetX = 0;
   squadWidth = 1.2;
   soldiers = 2;
+  private startingSoldiers = 2;
+  private peakSoldiers = 2;
+  private recruited = 0;
+  private volleys = 0;
   maxSoldierHp = BASE_SOLDIER_HP;
   frontHp = BASE_SOLDIER_HP;
   heroActive = false;
@@ -207,6 +211,8 @@ export class GameSim {
     this.fireCooldown = 0.08;
     this.kills = 0;
     this.guardsDefeated = 0;
+    this.recruited = 0;
+    this.volleys = 0;
     this.goldEarned = 0;
     this.stars = 0;
     this.wave = 1;
@@ -248,6 +254,7 @@ export class GameSim {
     this.baseGoldReward = stage.goldReward;
 
     this.soldiers = (blitz ? BLITZ_START : stage.startSoldiers) + mods.bonusSoldiers;
+    this.startingSoldiers = this.peakSoldiers = this.soldiers;
     if (blitz) {
       const battle = blitzEncounter(stage, stage.id, this.rank);
       this.scrollSpeed = battle.speed;
@@ -279,6 +286,7 @@ export class GameSim {
     this.biome = getEndlessBiome(1);
     this.scrollSpeed = 6.0;
     this.soldiers = (blitz ? BLITZ_START : 2) + mods.bonusSoldiers;
+    this.startingSoldiers = this.peakSoldiers = this.soldiers;
     this.squadWidth = computeSquadWidth(this.fireTeams);
     this.timeline = [];
     this.enqueueEndlessWave(1, 0);
@@ -371,7 +379,8 @@ export class GameSim {
     if (this.status !== 'playing') return false;
     if (this.overdriveCharge < OVERDRIVE_CHARGE_MAX || this.overdriveTimer > 0) return false;
     this.overdriveCharge = 0;
-    this.overdriveTimer = this.blitz ? 1.85 : OVERDRIVE_DURATION;
+    this.overdriveTimer = volleyDuration(this.blitz);
+    this.volleys++;
     this.shieldActive = true;
     this.shieldTimer = Math.max(this.shieldTimer, this.overdriveTimer);
     this.emit({ kind: 'overdrive', x: this.playerX, z: PLAYER_Z });
@@ -382,7 +391,19 @@ export class GameSim {
     const add = Math.max(0, Math.round(amount));
     if (add === 0) return;
     this.soldiers += add;
+    this.recruited += add;
+    this.peakSoldiers = Math.max(this.peakSoldiers, this.soldiers);
     this.emit({ kind: 'squad_gain', amount: add, x: this.playerX, z: PLAYER_Z });
+  }
+
+  private finishDefeat(): void {
+    if (this.status !== 'playing') return;
+    this.soldiers = 0;
+    this.frontHp = 0;
+    this.status = 'defeat';
+    // Endless banks each cleared wave here. Add kill gold once when the run ends.
+    this.goldEarned += Math.round(this.kills * (this.blitz ? .15 : 1.5));
+    this.emit({ kind: 'defeat' });
   }
 
   private damagePlayer(amount: number): void {
@@ -404,13 +425,7 @@ export class GameSim {
     if (lostCount > 0) {
       this.emit({ kind: 'squad_loss', amount: lostCount, x: this.playerX, z: PLAYER_Z });
     }
-    if (this.soldiers <= 0) {
-      this.soldiers = 0;
-      this.frontHp = 0;
-      this.status = 'defeat';
-      this.goldEarned = Math.round(this.kills * (this.blitz ? .15 : 1.5));
-      this.emit({ kind: 'defeat' });
-    }
+    if (this.soldiers <= 0) this.finishDefeat();
   }
 
   private applyGateOperation(gate: GateEntity): void {
@@ -423,13 +438,7 @@ export class GameSim {
         positive = false;
         this.soldiers = Math.max(0, this.soldiers + v);
         this.emit({ kind: 'squad_loss', amount: Math.abs(v), x: gate.x, z: gate.z });
-        if (this.soldiers <= 0) {
-          this.soldiers = 0;
-          this.frontHp = 0;
-          this.status = 'defeat';
-          this.goldEarned = Math.round(this.kills * (this.blitz ? .15 : 1.5));
-          this.emit({ kind: 'defeat' });
-        }
+        if (this.soldiers <= 0) this.finishDefeat();
       }
     } else if (gate.op === 'mul') {
       const delta = Math.round(this.soldiers * (gate.value - 1));
@@ -1159,6 +1168,10 @@ export class GameSim {
       playerX: this.playerX,
       squadWidth: this.squadWidth,
       soldiers: this.soldiers,
+      startingSoldiers: this.startingSoldiers,
+      peakSoldiers: this.peakSoldiers,
+      recruited: this.recruited,
+      volleys: this.volleys,
       frontHp: this.frontHp,
       maxSoldierHp: this.maxSoldierHp,
       heroActive: this.heroActive,

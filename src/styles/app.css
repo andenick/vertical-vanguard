@@ -341,6 +341,13 @@ button:disabled {
   grid-template-columns: repeat(3, minmax(0,1fr));
   gap: 8px;
 }
+.play-settings {
+  display: block;
+  font-size: 10px;
+  line-height: 1.2;
+  color: #fff3c0;
+  letter-spacing: .06em;
+}
 .title-actions button, .battle-mode button {
   display: flex;
   align-items: center;
@@ -659,6 +666,13 @@ button:disabled {
   background: #62d5ff;
   transform-origin: left;
 }
+/* Short, wide screens have room beside the road. Leave the fork visible. */
+@media (min-aspect-ratio: 3/2) and (max-height: 540px) {
+  .hud-top-row { position: relative; }
+  .hud-threat-wrap:not(.is-boss) { position: static; }
+  .hud-threat-wrap:not(.is-boss) .hud-skull-emblem { position: relative; margin: 0 -16px; }
+  .rally-meter { top: 50px; left: 0; transform: none; }
+}
 
 .hud-boss-name {
   position: absolute;
@@ -716,9 +730,27 @@ button:disabled {
   border-radius: 6px;
 }
 .hud-bottom-bar {
+  position: relative;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
+}
+.reserve-count {
+  margin-top: 2px;
+  color: #ade6ff;
+  font-weight: 750;
+  font-size: 11px;
+}
+.volley-hint {
+  position: absolute;
+  right: 0;
+  bottom: 70px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: #ffe58e;
+  color: #132847;
+  font-size: 12px;
+  font-weight: 900;
 }
 
 .overdrive-btn {
@@ -1131,6 +1163,49 @@ dialog::backdrop {
 }
 
 /* Pause & Draft */
+.army-report {
+  width: 100%;
+  border: 1px solid #679cdc70;
+  border-radius: 12px;
+  background: linear-gradient(120deg, #16437588, #0c224688);
+  padding: 11px 6px;
+  text-align: center;
+  font-size: 11px;
+  color: #c2d4eb;
+  font-variant-numeric: tabular-nums;
+}
+.army-totals {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+}
+.army-totals span + span { border-left: 1px solid #708aac55; }
+.army-totals strong {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 3px;
+  font-weight: 900;
+  font-size: clamp(14px, 4vw, 18px);
+  color: #fff;
+}
+.army-totals span:first-child strong { color: #a1e5ff; }
+.army-totals span:nth-child(2) strong { color: #85f0bb; }
+.army-report p {
+  margin: 10px 6px 0;
+  padding-top: 9px;
+  border-top: 1px solid #708aac55;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #f2f8ff;
+}
+@media (max-width:359px) {
+  .army-report { font-size: 10px; padding-inline: 0; }
+  .army-totals svg { display: none; }
+}
+@media (max-height: 480px) {
+  .result-wrap, .pause-actions { gap: 6px; }
+  .army-report { padding-block: 5px; }
+}
 .pause-actions {
   display: grid;
   gap: 10px;

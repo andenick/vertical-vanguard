@@ -33,14 +33,15 @@ export function App() {
     try { return localStorage.getItem('vanguard-pace') !== 'classic'; }
     catch { return true; }
   });
-  const toggleBlitz = () => {
-    setBlitz(!blitz);
-    try { localStorage.setItem('vanguard-pace', blitz ? 'classic' : 'blitz'); }
+  const choosePace = (next: boolean) => {
+    setBlitz(next);
+    try { localStorage.setItem('vanguard-pace', next ? 'blitz' : 'classic'); }
     catch { /* Play without persistence when storage is unavailable. */ }
   };
   const [rank,setRank]=useState(0);
   const [pureMode, setPureMode] = useState(false);
-  const [stagesOpen, setStagesOpen] = useState(false);
+  const [draft, setDraft] = useState<{rank: number; blitz: boolean; pureMode: boolean} | null>(null);
+  const openStages = () => setDraft({ rank, blitz, pureMode });
   const [armoryOpen, setArmoryOpen] = useState(false);
   const [snap, setSnap] = useState<SimSnapshot>(() => simRef.current.getSnapshot());
   const [callouts, setCallouts] = useState<FloatingCallout[]>([]);
@@ -48,13 +49,11 @@ export function App() {
   const pausedRef = useRef(paused);
   const screenRef = useRef(screen);
   const armoryRef = useRef(armory);
-  const pureRef = useRef(pureMode);
   const savedResultKeyRef = useRef('');
 
-  pausedRef.current = paused || stagesOpen;
+  pausedRef.current = paused || !!draft;
   screenRef.current = screen;
   armoryRef.current = armory;
-  pureRef.current = pureMode;
 
   useEffect(() => {
     saveArmoryState(armory);
@@ -126,6 +125,13 @@ export function App() {
     );
     input.setMode(armoryRef.current.controlMode);
     inputRef.current = input;
+    const pauseWhenHidden = () => {
+      if (document.hidden && screenRef.current === 'playing' && simRef.current.status === 'playing') {
+        input.setActive(false);
+        setPaused(true);
+      }
+    };
+    document.addEventListener('visibilitychange', pauseWhenHidden);
 
     seedTitleBackdrop();
 
@@ -217,6 +223,7 @@ export function App() {
 
     return () => {
       cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', pauseWhenHidden);
       input.dispose();
       renderer.dispose();
       rendererRef.current = null;
@@ -224,24 +231,31 @@ export function App() {
     };
   }, [seedTitleBackdrop]);
 
-  const startStage = useCallback((stageId: number) => {
+  const startStage = (stageId: number) => {
     soundRef.current.unlock();
-    const stage = atRank(getStageById(stageId),rank);
+    // Browsing the map must not change the current run or its retry settings.
+    const options = draft ?? { rank, blitz, pureMode };
+    if (draft) {
+      setRank(draft.rank);
+      setPureMode(draft.pureMode);
+      choosePace(draft.blitz);
+    }
+    const stage = atRank(getStageById(stageId), options.rank);
     savedResultKeyRef.current = '';
-    simRef.current.startCampaignStage(stage, armoryRef.current, pureRef.current, blitz);
-    setStagesOpen(false);
+    simRef.current.startCampaignStage(stage, armoryRef.current, options.pureMode, options.blitz);
+    setDraft(null);
     setArmoryOpen(false);
     setPaused(false);
     setScreen('playing');
     setCallouts([]);
     setSnap(simRef.current.getSnapshot());
-  }, [rank, blitz]);
+  };
 
   const startEndless = useCallback(() => {
     soundRef.current.unlock();
     savedResultKeyRef.current = '';
     simRef.current.startEndless(armoryRef.current, blitz);
-    setStagesOpen(false);
+    setDraft(null);
     setArmoryOpen(false);
     setPaused(false);
     setScreen('playing');
@@ -251,7 +265,7 @@ export function App() {
 
   const goTitle = useCallback(() => {
     setPaused(false);
-    setStagesOpen(false);
+    setDraft(null);
     setArmoryOpen(false);
     setScreen('title');
     setCallouts([]);
@@ -298,12 +312,14 @@ export function App() {
         {screen === 'title' && (
           <TitleScreen
             blitz={blitz}
-            onToggleBlitz={toggleBlitz}
+            onToggleBlitz={() => choosePace(!blitz)}
+            rank={rank}
+            pureMode={pureMode}
             armory={armory}
             nextStageId={nextStageId}
             totalStars={totalStars}
             onPlayCampaign={() => startStage(nextStageId)}
-            onOpenStages={() => setStagesOpen(true)}
+            onOpenStages={openStages}
             onPlayEndless={startEndless}
             onOpenArmory={() => setArmoryOpen(true)}
             onToggleControlMode={() =>
@@ -331,7 +347,7 @@ export function App() {
           <span className="side-eyebrow">FIELD CONTROLS</span>
           <ul className="side-keys">
             <li><kbd>A</kbd> / <kbd>D</kbd> or Drag — Steer Squad</li>
-            <li><kbd>Space</kbd> — Overdrive Barrage</li>
+            <li><kbd>Space</kbd> — Volley + Shield</li>
             <li><kbd>Esc</kbd> — Pause</li>
           </ul>
           {armory.endlessBestWave > 0 && (
@@ -342,18 +358,18 @@ export function App() {
         </div>
       </div>
 
-      <StageSelectModal
-        blitz={blitz}
-        onToggleBlitz={toggleBlitz}
-        open={stagesOpen}
+      {draft && <StageSelectModal
+        blitz={draft.blitz}
+        onToggleBlitz={() => setDraft({ ...draft, blitz: !draft.blitz })}
+        open
         armory={armory}
-        rank={rank}
-        onRank={setRank}
-        pureMode={pureMode}
-        onTogglePure={() => setPureMode((v) => !v)}
+        rank={draft.rank}
+        onRank={rank => setDraft({ ...draft, rank })}
+        pureMode={draft.pureMode}
+        onTogglePure={() => setDraft({ ...draft, pureMode: !draft.pureMode })}
         onSelectStage={startStage}
-        onClose={() => setStagesOpen(false)}
-      />
+        onClose={() => setDraft(null)}
+      />}
 
       <ArmoryModal
         open={armoryOpen}
@@ -364,13 +380,12 @@ export function App() {
       />
 
       <PauseModal
-        open={screen === 'playing' && paused && snap.status === 'playing'}
+        open={screen === 'playing' && paused && !draft && snap.status === 'playing'}
+        snap={snap}
+        blitz={blitz}
         onResume={() => setPaused(false)}
         onRestart={() => (snap.mode === 'endless' ? startEndless() : startStage(snap.stageId))}
-        onOpenStages={() => {
-          setPaused(false);
-          setStagesOpen(true);
-        }}
+        onOpenStages={openStages}
         onTitle={goTitle}
       />
 
@@ -385,6 +400,7 @@ export function App() {
       />
 
       <ResultModal
+        blitz={blitz}
         open={screen === 'playing' && (snap.status === 'victory' || snap.status === 'defeat') && !armoryOpen}
         snap={snap}
         hasNextStage={hasNextStage}

@@ -3,6 +3,8 @@ import { CAMPAIGN_SIZE } from '../sim/difficulty';
 import type { ArmoryState } from '../sim/types';
 
 interface TitleScreenProps {
+  rank: number;
+  pureMode: boolean;
   blitz?: boolean;
   onToggleBlitz?: () => void;
   armory: ArmoryState;
@@ -16,6 +18,8 @@ interface TitleScreenProps {
 }
 
 export function TitleScreen({
+  rank,
+  pureMode,
   armory,
   blitz = true,
   onToggleBlitz,
@@ -49,7 +53,12 @@ export function TitleScreen({
       <nav className="title-actions" aria-label="Main menu">
         <BattleMode blitz={blitz} onToggle={onToggleBlitz}/>
         <button id="btn-play-campaign" type="button" className="btn-primary btn-lg" onClick={onPlayCampaign}>
-          <Emblem name="swords" size={28}/> Play stage {nextStageId}
+          <Emblem name="swords" size={28}/>
+          <span>Play stage {nextStageId}
+            {(pureMode || rank > 0) && <small className="play-settings">
+              {[pureMode && 'Pure', rank > 0 && `Rank ${rank}`].filter(Boolean).join(' · ')}
+            </small>}
+          </span>
         </button>
 
         <div className="title-secondary-row">
@@ -57,7 +66,9 @@ export function TitleScreen({
             <Emblem name="map"/>Stages
           </button>
           <button id="btn-endless" type="button" className="btn-crimson" onClick={onPlayEndless}>
-            <Emblem name="endless"/>Endless
+            <Emblem name="endless"/><span>Endless
+              {armory.endlessBestWave > 0 && <small className="play-settings">Best wave {armory.endlessBestWave}</small>}
+            </span>
           </button>
           <button id="btn-armory" type="button" className="btn-gold" onClick={onOpenArmory}>
             <Emblem name="armory"/>Armory

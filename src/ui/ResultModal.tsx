@@ -1,8 +1,9 @@
-import { getStageById } from '../data/stages';
+import { ArmyReport } from './ArmyReport';
 import type { SimSnapshot } from '../sim/types';
 import { ModalDialog } from './ModalDialog';
 
 interface ResultModalProps {
+  blitz: boolean;
   open: boolean;
   snap: SimSnapshot;
   hasNextStage: boolean;
@@ -13,6 +14,7 @@ interface ResultModalProps {
 }
 
 export function ResultModal({
+  blitz,
   open,
   snap,
   hasNextStage,
@@ -58,13 +60,7 @@ export function ResultModal({
           </div>
         </div>
 
-        {!won && snap.mode === 'campaign' && (
-          <p className="modal-lead">
-            {snap.stageId >= 19 ? getStageById(snap.stageId).subtitle :
-              snap.boss ? 'Dodge the marked lanes, then line up your volley.' :
-              'Sweep across the front line. Tap Volley when it glows for rapid fire and a shield.'}
-          </p>
-        )}
+        {open && <ArmyReport snap={snap} blitz={blitz}/>}
 
         <div className="result-actions">
           {won && hasNextStage && (
